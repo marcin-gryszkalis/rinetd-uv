@@ -464,7 +464,7 @@ YY_ACTION(void) yy_1_sol(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_sol\n"));
   {
-#line 441
+#line 449
    ++yy->currentLine; ;
   }
 #undef yythunkpos
@@ -478,7 +478,7 @@ YY_ACTION(void) yy_1_invalid_syntax(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_invalid_syntax\n"));
   {
-#line 415
+#line 423
   
     logError("invalid syntax at line %d: %s\n", yy->currentLine, yytext);
     PARSE_ERROR; /* FIXME */
@@ -495,7 +495,7 @@ YY_ACTION(void) yy_1_include_directive(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_include_directive\n"));
   {
-#line 410
+#line 418
   
     parseInclude(yytext, yy);
 ;
@@ -511,7 +511,7 @@ YY_ACTION(void) yy_1_statsloginterval(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statsloginterval\n"));
   {
-#line 401
+#line 409
   
     statsLogInterval = safe_atoi(yytext, yy->currentLine);
     if (statsLogInterval < 0 || statsLogInterval > 86400) {
@@ -531,7 +531,7 @@ YY_ACTION(void) yy_1_statusformat(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statusformat\n"));
   {
-#line 393
+#line 401
   
     if (strcmp(yytext, "json") == 0)
         statusConfig.format = STATUS_FORMAT_JSON;
@@ -550,7 +550,7 @@ YY_ACTION(void) yy_1_statusinterval(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statusinterval\n"));
   {
-#line 384
+#line 392
   
     statusConfig.interval = safe_atoi(yytext, yy->currentLine);
     if (statusConfig.interval < 1 || statusConfig.interval > 86400) {
@@ -570,7 +570,7 @@ YY_ACTION(void) yy_1_statusfile(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statusfile\n"));
   {
-#line 375
+#line 383
   
     free(statusConfig.file);
     statusConfig.file = stripQuotes(yytext);
@@ -590,7 +590,7 @@ YY_ACTION(void) yy_1_max_udp_connections(yycontext *yy, char *yytext, int yyleng
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_max_udp_connections\n"));
   {
-#line 366
+#line 374
   
     maxUdpConnections = safe_atoi(yytext, yy->currentLine);
     if (maxUdpConnections < 1 || maxUdpConnections > 1000000) {
@@ -610,7 +610,7 @@ YY_ACTION(void) yy_1_listen_backlog(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_listen_backlog\n"));
   {
-#line 357
+#line 365
   
     listenBacklog = safe_atoi(yytext, yy->currentLine);
     if (listenBacklog < 1 || listenBacklog > 65535) {
@@ -630,7 +630,7 @@ YY_ACTION(void) yy_1_pool_trim_delay(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pool_trim_delay\n"));
   {
-#line 348
+#line 356
   
     poolTrimDelay = safe_atoi(yytext, yy->currentLine);
     if (poolTrimDelay < 100 || poolTrimDelay > 300000) {
@@ -650,7 +650,7 @@ YY_ACTION(void) yy_1_pool_max_free(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pool_max_free\n"));
   {
-#line 339
+#line 347
   
     poolMaxFree = safe_atoi(yytext, yy->currentLine);
     if (poolMaxFree < 1 || poolMaxFree > 100000) {
@@ -670,7 +670,7 @@ YY_ACTION(void) yy_1_pool_min_free(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pool_min_free\n"));
   {
-#line 330
+#line 338
   
     poolMinFree = safe_atoi(yytext, yy->currentLine);
     if (poolMinFree < 0 || poolMinFree > 10000) {
@@ -690,7 +690,7 @@ YY_ACTION(void) yy_1_connect_timeout_global(yycontext *yy, char *yytext, int yyl
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_connect_timeout_global\n"));
   {
-#line 321
+#line 329
   
     globalConnectTimeout = safe_atoi(yytext, yy->currentLine);
     if (globalConnectTimeout < 0 || globalConnectTimeout > 86400) {
@@ -710,7 +710,7 @@ YY_ACTION(void) yy_1_dns_multi_ip_proto_global(yycontext *yy, char *yytext, int 
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_dns_multi_ip_proto_global\n"));
   {
-#line 305
+#line 313
   
     if (strcasecmp(yytext, "ipv4") == 0) {
         globalDnsMultiIpProto = 4;
@@ -735,7 +735,7 @@ YY_ACTION(void) yy_1_dns_multi_ip_expand_global(yycontext *yy, char *yytext, int
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_dns_multi_ip_expand_global\n"));
   {
-#line 293
+#line 301
   
     if (strcmp(yytext, "on") == 0) {
         globalDnsMultiIpExpand = 1;
@@ -758,7 +758,7 @@ YY_ACTION(void) yy_1_dns_refresh_global(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_dns_refresh_global\n"));
   {
-#line 284
+#line 292
   
     globalDnsRefreshPeriod = safe_atoi(yytext, yy->currentLine);
     if (globalDnsRefreshPeriod < 0 || globalDnsRefreshPeriod > 604800) {
@@ -778,7 +778,7 @@ YY_ACTION(void) yy_1_buffersize(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_buffersize\n"));
   {
-#line 275
+#line 283
   
     bufferSize = safe_atoi(yytext, yy->currentLine);
     if (bufferSize < 1024 || bufferSize > 1048576) {
@@ -798,7 +798,7 @@ YY_ACTION(void) yy_1_logcommon(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_logcommon\n"));
   {
-#line 270
+#line 278
   
     logFormatCommon = 1;
 ;
@@ -814,7 +814,7 @@ YY_ACTION(void) yy_1_pidfile(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pidfile\n"));
   {
-#line 262
+#line 270
   
     free(pidFileName);
     pidFileName = stripQuotes(yytext);
@@ -833,7 +833,7 @@ YY_ACTION(void) yy_1_logfile(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_logfile\n"));
   {
-#line 254
+#line 262
   
     free(logFileName);
     logFileName = stripQuotes(yytext);
@@ -852,7 +852,7 @@ YY_ACTION(void) yy_1_auth_key(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_auth_key\n"));
   {
-#line 251
+#line 259
    yy->isAuthAllow = (yytext[0] == 'a'); ;
   }
 #undef yythunkpos
@@ -868,6 +868,13 @@ YY_ACTION(void) yy_1_auth_rule(yycontext *yy, char *yytext, int yyleng)
   {
 #line 231
   
+    AddrPattern matcher;
+    char err[128];
+    if (addr_pattern_compile(yytext, &matcher, err, sizeof(err)) != 0) {
+        logError("invalid %s pattern '%s' at line %d: %s\n",
+            yy->isAuthAllow ? "allow" : "deny", yytext, yy->currentLine, err);
+        PARSE_ERROR;
+    }
     allRules = (Rule *)
         realloc(allRules, sizeof(Rule) * (allRulesCount + 1));
     if (!allRules)
@@ -876,6 +883,7 @@ YY_ACTION(void) yy_1_auth_rule(yycontext *yy, char *yytext, int yyleng)
     if (!allRules[allRulesCount].pattern)
         MEMORY_ERROR;
     allRules[allRulesCount].type = yy->isAuthAllow ? allowRule : denyRule;
+    allRules[allRulesCount].matcher = matcher;
     if (seTotal > 0) {
         if (seInfo[seTotal - 1].rulesStart == 0 && seInfo[seTotal - 1].rulesCount == 0) {
             seInfo[seTotal - 1].rulesStart = allRulesCount;
@@ -1379,19 +1387,21 @@ YY_RULE(int) yy_pattern(yycontext *yy)
   l53:;	  yy->__pos= yypos51; yy->__thunkpos= yythunkpos51;  if (!yymatchChar(yy, ']')) goto l54;  goto l51;
   l54:;	  yy->__pos= yypos51; yy->__thunkpos= yythunkpos51;  if (!yymatchChar(yy, ':')) goto l55;  goto l51;
   l55:;	  yy->__pos= yypos51; yy->__thunkpos= yythunkpos51;  if (!yymatchChar(yy, '.')) goto l56;  goto l51;
-  l56:;	  yy->__pos= yypos51; yy->__thunkpos= yythunkpos51;  if (!yymatchClass(yy, (unsigned char *)"\000\000\000\000\000\004\000\200\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l48;
+  l56:;	  yy->__pos= yypos51; yy->__thunkpos= yythunkpos51;  if (!yymatchChar(yy, '/')) goto l57;  goto l51;
+  l57:;	  yy->__pos= yypos51; yy->__thunkpos= yythunkpos51;  if (!yymatchClass(yy, (unsigned char *)"\000\000\000\000\000\004\000\200\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l48;
   }
   l51:;	
   l49:;	
   {  int yypos50= yy->__pos, yythunkpos50= yy->__thunkpos;
-  {  int yypos57= yy->__pos, yythunkpos57= yy->__thunkpos;  if (!yy_hexdigit(yy)) goto l58;  goto l57;
-  l58:;	  yy->__pos= yypos57; yy->__thunkpos= yythunkpos57;  if (!yymatchChar(yy, '[')) goto l59;  goto l57;
-  l59:;	  yy->__pos= yypos57; yy->__thunkpos= yythunkpos57;  if (!yymatchChar(yy, ']')) goto l60;  goto l57;
-  l60:;	  yy->__pos= yypos57; yy->__thunkpos= yythunkpos57;  if (!yymatchChar(yy, ':')) goto l61;  goto l57;
-  l61:;	  yy->__pos= yypos57; yy->__thunkpos= yythunkpos57;  if (!yymatchChar(yy, '.')) goto l62;  goto l57;
-  l62:;	  yy->__pos= yypos57; yy->__thunkpos= yythunkpos57;  if (!yymatchClass(yy, (unsigned char *)"\000\000\000\000\000\004\000\200\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l50;
+  {  int yypos58= yy->__pos, yythunkpos58= yy->__thunkpos;  if (!yy_hexdigit(yy)) goto l59;  goto l58;
+  l59:;	  yy->__pos= yypos58; yy->__thunkpos= yythunkpos58;  if (!yymatchChar(yy, '[')) goto l60;  goto l58;
+  l60:;	  yy->__pos= yypos58; yy->__thunkpos= yythunkpos58;  if (!yymatchChar(yy, ']')) goto l61;  goto l58;
+  l61:;	  yy->__pos= yypos58; yy->__thunkpos= yythunkpos58;  if (!yymatchChar(yy, ':')) goto l62;  goto l58;
+  l62:;	  yy->__pos= yypos58; yy->__thunkpos= yythunkpos58;  if (!yymatchChar(yy, '.')) goto l63;  goto l58;
+  l63:;	  yy->__pos= yypos58; yy->__thunkpos= yythunkpos58;  if (!yymatchChar(yy, '/')) goto l64;  goto l58;
+  l64:;	  yy->__pos= yypos58; yy->__thunkpos= yythunkpos58;  if (!yymatchClass(yy, (unsigned char *)"\000\000\000\000\000\004\000\200\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l50;
   }
-  l57:;	  goto l49;
+  l58:;	  goto l49;
   l50:;	  yy->__pos= yypos50; yy->__thunkpos= yythunkpos50;
   }
   yyprintf((stderr, "  ok   %s @ %s\n", "pattern", yy->__buf+yy->__pos));
@@ -1405,46 +1415,46 @@ YY_RULE(int) yy_auth_key(yycontext *yy)
   yyprintf((stderr, "%s\n", "auth_key"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l63;
+if (!(YY_BEGIN)) goto l65;
 #undef yytext
 #undef yyleng
   }
-  {  int yypos64= yy->__pos, yythunkpos64= yy->__thunkpos;  if (!yymatchString(yy, "allow")) goto l65;  goto l64;
-  l65:;	  yy->__pos= yypos64; yy->__thunkpos= yythunkpos64;  if (!yymatchString(yy, "deny")) goto l63;
+  {  int yypos66= yy->__pos, yythunkpos66= yy->__thunkpos;  if (!yymatchString(yy, "allow")) goto l67;  goto l66;
+  l67:;	  yy->__pos= yypos66; yy->__thunkpos= yythunkpos66;  if (!yymatchString(yy, "deny")) goto l65;
   }
-  l64:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l66:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l63;
+if (!(YY_END)) goto l65;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_auth_key, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "auth_key", yy->__buf+yy->__pos));
   return 1;
-  l63:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l65:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "auth_key", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_service(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "service"));  if (!yy_name(yy)) goto l66;
+  yyprintf((stderr, "%s\n", "service"));  if (!yy_name(yy)) goto l68;
   yyprintf((stderr, "  ok   %s @ %s\n", "service", yy->__buf+yy->__pos));
   return 1;
-  l66:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l68:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "service", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_proto(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "proto"));
-  {  int yypos68= yy->__pos, yythunkpos68= yy->__thunkpos;  if (!yymatchString(yy, "/tcp")) goto l69;  yyDo(yy, yy_1_proto, yy->__begin, yy->__end);  goto l68;
-  l69:;	  yy->__pos= yypos68; yy->__thunkpos= yythunkpos68;  if (!yymatchString(yy, "/udp")) goto l70;  yyDo(yy, yy_2_proto, yy->__begin, yy->__end);  goto l68;
-  l70:;	  yy->__pos= yypos68; yy->__thunkpos= yythunkpos68;  if (!yymatchString(yy, "")) goto l67;  yyDo(yy, yy_3_proto, yy->__begin, yy->__end);
+  {  int yypos70= yy->__pos, yythunkpos70= yy->__thunkpos;  if (!yymatchString(yy, "/tcp")) goto l71;  yyDo(yy, yy_1_proto, yy->__begin, yy->__end);  goto l70;
+  l71:;	  yy->__pos= yypos70; yy->__thunkpos= yythunkpos70;  if (!yymatchString(yy, "/udp")) goto l72;  yyDo(yy, yy_2_proto, yy->__begin, yy->__end);  goto l70;
+  l72:;	  yy->__pos= yypos70; yy->__thunkpos= yythunkpos70;  if (!yymatchString(yy, "")) goto l69;  yyDo(yy, yy_3_proto, yy->__begin, yy->__end);
   }
-  l68:;	
+  l70:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "proto", yy->__buf+yy->__pos));
   return 1;
-  l67:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l69:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "proto", yy->__buf+yy->__pos));
   return 0;
 }
@@ -1453,327 +1463,327 @@ YY_RULE(int) yy_port(yycontext *yy)
   yyprintf((stderr, "%s\n", "port"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l71;
+if (!(YY_BEGIN)) goto l73;
 #undef yytext
 #undef yyleng
   }
-  {  int yypos72= yy->__pos, yythunkpos72= yy->__thunkpos;  if (!yy_number(yy)) goto l73;  goto l72;
-  l73:;	  yy->__pos= yypos72; yy->__thunkpos= yythunkpos72;  if (!yy_service(yy)) goto l71;
+  {  int yypos74= yy->__pos, yythunkpos74= yy->__thunkpos;  if (!yy_number(yy)) goto l75;  goto l74;
+  l75:;	  yy->__pos= yypos74; yy->__thunkpos= yythunkpos74;  if (!yy_service(yy)) goto l73;
   }
-  l72:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l74:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l71;
+if (!(YY_END)) goto l73;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_port, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "port", yy->__buf+yy->__pos));
   return 1;
-  l71:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l73:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "port", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_octal_number(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "octal_number"));  if (!yymatchChar(yy, '0')) goto l74;
-  l75:;	
-  {  int yypos76= yy->__pos, yythunkpos76= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\000\000\000\000\000\000\377\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l76;  goto l75;
-  l76:;	  yy->__pos= yypos76; yy->__thunkpos= yythunkpos76;
+  yyprintf((stderr, "%s\n", "octal_number"));  if (!yymatchChar(yy, '0')) goto l76;
+  l77:;	
+  {  int yypos78= yy->__pos, yythunkpos78= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\000\000\000\000\000\000\377\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l78;  goto l77;
+  l78:;	  yy->__pos= yypos78; yy->__thunkpos= yythunkpos78;
   }
   yyprintf((stderr, "  ok   %s @ %s\n", "octal_number", yy->__buf+yy->__pos));
   return 1;
-  l74:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l76:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "octal_number", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_keepalive_value(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "keepalive_value"));
-  {  int yypos78= yy->__pos, yythunkpos78= yy->__thunkpos;  if (!yymatchString(yy, "on")) goto l79;  goto l78;
-  l79:;	  yy->__pos= yypos78; yy->__thunkpos= yythunkpos78;  if (!yymatchString(yy, "off")) goto l77;
+  {  int yypos80= yy->__pos, yythunkpos80= yy->__thunkpos;  if (!yymatchString(yy, "on")) goto l81;  goto l80;
+  l81:;	  yy->__pos= yypos80; yy->__thunkpos= yythunkpos80;  if (!yymatchString(yy, "off")) goto l79;
   }
-  l78:;	
+  l80:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "keepalive_value", yy->__buf+yy->__pos));
   return 1;
-  l77:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l79:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "keepalive_value", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_number(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "number"));  if (!yy_digit(yy)) goto l80;
-  l81:;	
-  {  int yypos82= yy->__pos, yythunkpos82= yy->__thunkpos;  if (!yy_digit(yy)) goto l82;  goto l81;
-  l82:;	  yy->__pos= yypos82; yy->__thunkpos= yythunkpos82;
+  yyprintf((stderr, "%s\n", "number"));  if (!yy_digit(yy)) goto l82;
+  l83:;	
+  {  int yypos84= yy->__pos, yythunkpos84= yy->__thunkpos;  if (!yy_digit(yy)) goto l84;  goto l83;
+  l84:;	  yy->__pos= yypos84; yy->__thunkpos= yythunkpos84;
   }
   yyprintf((stderr, "  ok   %s @ %s\n", "number", yy->__buf+yy->__pos));
   return 1;
-  l80:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l82:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "number", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_mode(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_mode"));  if (!yymatchString(yy, "mode")) goto l83;
-  {  int yypos84= yy->__pos, yythunkpos84= yy->__thunkpos;  if (!yy__(yy)) goto l84;  goto l85;
-  l84:;	  yy->__pos= yypos84; yy->__thunkpos= yythunkpos84;
-  }
-  l85:;	  if (!yymatchChar(yy, '=')) goto l83;
+  yyprintf((stderr, "%s\n", "option_mode"));  if (!yymatchString(yy, "mode")) goto l85;
   {  int yypos86= yy->__pos, yythunkpos86= yy->__thunkpos;  if (!yy__(yy)) goto l86;  goto l87;
   l86:;	  yy->__pos= yypos86; yy->__thunkpos= yythunkpos86;
   }
-  l87:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l87:;	  if (!yymatchChar(yy, '=')) goto l85;
+  {  int yypos88= yy->__pos, yythunkpos88= yy->__thunkpos;  if (!yy__(yy)) goto l88;  goto l89;
+  l88:;	  yy->__pos= yypos88; yy->__thunkpos= yythunkpos88;
+  }
+  l89:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l83;
+if (!(YY_BEGIN)) goto l85;
 #undef yytext
 #undef yyleng
-  }  if (!yy_octal_number(yy)) goto l83;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_octal_number(yy)) goto l85;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l83;
+if (!(YY_END)) goto l85;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_option_mode, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "option_mode", yy->__buf+yy->__pos));
   return 1;
-  l83:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l85:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_mode", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_connect_timeout(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_connect_timeout"));  if (!yymatchString(yy, "connect-timeout")) goto l88;
-  {  int yypos89= yy->__pos, yythunkpos89= yy->__thunkpos;  if (!yy__(yy)) goto l89;  goto l90;
-  l89:;	  yy->__pos= yypos89; yy->__thunkpos= yythunkpos89;
-  }
-  l90:;	  if (!yymatchChar(yy, '=')) goto l88;
+  yyprintf((stderr, "%s\n", "option_connect_timeout"));  if (!yymatchString(yy, "connect-timeout")) goto l90;
   {  int yypos91= yy->__pos, yythunkpos91= yy->__thunkpos;  if (!yy__(yy)) goto l91;  goto l92;
   l91:;	  yy->__pos= yypos91; yy->__thunkpos= yythunkpos91;
   }
-  l92:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l92:;	  if (!yymatchChar(yy, '=')) goto l90;
+  {  int yypos93= yy->__pos, yythunkpos93= yy->__thunkpos;  if (!yy__(yy)) goto l93;  goto l94;
+  l93:;	  yy->__pos= yypos93; yy->__thunkpos= yythunkpos93;
+  }
+  l94:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l88;
+if (!(YY_BEGIN)) goto l90;
 #undef yytext
 #undef yyleng
-  }  if (!yy_number(yy)) goto l88;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_number(yy)) goto l90;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l88;
+if (!(YY_END)) goto l90;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_option_connect_timeout, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "option_connect_timeout", yy->__buf+yy->__pos));
   return 1;
-  l88:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l90:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_connect_timeout", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_dns_refresh(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_dns_refresh"));  if (!yymatchString(yy, "dns-refresh")) goto l93;
-  {  int yypos94= yy->__pos, yythunkpos94= yy->__thunkpos;  if (!yy__(yy)) goto l94;  goto l95;
-  l94:;	  yy->__pos= yypos94; yy->__thunkpos= yythunkpos94;
-  }
-  l95:;	  if (!yymatchChar(yy, '=')) goto l93;
+  yyprintf((stderr, "%s\n", "option_dns_refresh"));  if (!yymatchString(yy, "dns-refresh")) goto l95;
   {  int yypos96= yy->__pos, yythunkpos96= yy->__thunkpos;  if (!yy__(yy)) goto l96;  goto l97;
   l96:;	  yy->__pos= yypos96; yy->__thunkpos= yythunkpos96;
   }
-  l97:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l97:;	  if (!yymatchChar(yy, '=')) goto l95;
+  {  int yypos98= yy->__pos, yythunkpos98= yy->__thunkpos;  if (!yy__(yy)) goto l98;  goto l99;
+  l98:;	  yy->__pos= yypos98; yy->__thunkpos= yythunkpos98;
+  }
+  l99:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l93;
+if (!(YY_BEGIN)) goto l95;
 #undef yytext
 #undef yyleng
-  }  if (!yy_number(yy)) goto l93;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_number(yy)) goto l95;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l93;
+if (!(YY_END)) goto l95;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_option_dns_refresh, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "option_dns_refresh", yy->__buf+yy->__pos));
   return 1;
-  l93:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l95:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_dns_refresh", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_keepalive(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_keepalive"));  if (!yymatchString(yy, "keepalive")) goto l98;
-  {  int yypos99= yy->__pos, yythunkpos99= yy->__thunkpos;  if (!yy__(yy)) goto l99;  goto l100;
-  l99:;	  yy->__pos= yypos99; yy->__thunkpos= yythunkpos99;
-  }
-  l100:;	  if (!yymatchChar(yy, '=')) goto l98;
+  yyprintf((stderr, "%s\n", "option_keepalive"));  if (!yymatchString(yy, "keepalive")) goto l100;
   {  int yypos101= yy->__pos, yythunkpos101= yy->__thunkpos;  if (!yy__(yy)) goto l101;  goto l102;
   l101:;	  yy->__pos= yypos101; yy->__thunkpos= yythunkpos101;
   }
-  l102:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l102:;	  if (!yymatchChar(yy, '=')) goto l100;
+  {  int yypos103= yy->__pos, yythunkpos103= yy->__thunkpos;  if (!yy__(yy)) goto l103;  goto l104;
+  l103:;	  yy->__pos= yypos103; yy->__thunkpos= yythunkpos103;
+  }
+  l104:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l98;
+if (!(YY_BEGIN)) goto l100;
 #undef yytext
 #undef yyleng
-  }  if (!yy_keepalive_value(yy)) goto l98;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_keepalive_value(yy)) goto l100;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l98;
+if (!(YY_END)) goto l100;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_option_keepalive, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "option_keepalive", yy->__buf+yy->__pos));
   return 1;
-  l98:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l100:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_keepalive", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_source(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_source"));  if (!yymatchString(yy, "src")) goto l103;
-  {  int yypos104= yy->__pos, yythunkpos104= yy->__thunkpos;  if (!yy__(yy)) goto l104;  goto l105;
-  l104:;	  yy->__pos= yypos104; yy->__thunkpos= yythunkpos104;
-  }
-  l105:;	  if (!yymatchChar(yy, '=')) goto l103;
+  yyprintf((stderr, "%s\n", "option_source"));  if (!yymatchString(yy, "src")) goto l105;
   {  int yypos106= yy->__pos, yythunkpos106= yy->__thunkpos;  if (!yy__(yy)) goto l106;  goto l107;
   l106:;	  yy->__pos= yypos106; yy->__thunkpos= yythunkpos106;
   }
-  l107:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l107:;	  if (!yymatchChar(yy, '=')) goto l105;
+  {  int yypos108= yy->__pos, yythunkpos108= yy->__thunkpos;  if (!yy__(yy)) goto l108;  goto l109;
+  l108:;	  yy->__pos= yypos108; yy->__thunkpos= yythunkpos108;
+  }
+  l109:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l103;
+if (!(YY_BEGIN)) goto l105;
 #undef yytext
 #undef yyleng
-  }  if (!yy_address(yy)) goto l103;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_address(yy)) goto l105;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l103;
+if (!(YY_END)) goto l105;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_option_source, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "option_source", yy->__buf+yy->__pos));
   return 1;
-  l103:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l105:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_source", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_timeout(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_timeout"));  if (!yymatchString(yy, "timeout")) goto l108;
-  {  int yypos109= yy->__pos, yythunkpos109= yy->__thunkpos;  if (!yy__(yy)) goto l109;  goto l110;
-  l109:;	  yy->__pos= yypos109; yy->__thunkpos= yythunkpos109;
-  }
-  l110:;	  if (!yymatchChar(yy, '=')) goto l108;
+  yyprintf((stderr, "%s\n", "option_timeout"));  if (!yymatchString(yy, "timeout")) goto l110;
   {  int yypos111= yy->__pos, yythunkpos111= yy->__thunkpos;  if (!yy__(yy)) goto l111;  goto l112;
   l111:;	  yy->__pos= yypos111; yy->__thunkpos= yythunkpos111;
   }
-  l112:;	  yyText(yy, yy->__begin, yy->__end);  {
+  l112:;	  if (!yymatchChar(yy, '=')) goto l110;
+  {  int yypos113= yy->__pos, yythunkpos113= yy->__thunkpos;  if (!yy__(yy)) goto l113;  goto l114;
+  l113:;	  yy->__pos= yypos113; yy->__thunkpos= yythunkpos113;
+  }
+  l114:;	  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l108;
+if (!(YY_BEGIN)) goto l110;
 #undef yytext
 #undef yyleng
-  }  if (!yy_number(yy)) goto l108;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_number(yy)) goto l110;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l108;
+if (!(YY_END)) goto l110;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_option_timeout, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "option_timeout", yy->__buf+yy->__pos));
   return 1;
-  l108:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l110:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_timeout", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "option"));
-  {  int yypos114= yy->__pos, yythunkpos114= yy->__thunkpos;  if (!yy_option_timeout(yy)) goto l115;  goto l114;
-  l115:;	  yy->__pos= yypos114; yy->__thunkpos= yythunkpos114;  if (!yy_option_source(yy)) goto l116;  goto l114;
-  l116:;	  yy->__pos= yypos114; yy->__thunkpos= yythunkpos114;  if (!yy_option_keepalive(yy)) goto l117;  goto l114;
-  l117:;	  yy->__pos= yypos114; yy->__thunkpos= yythunkpos114;  if (!yy_option_dns_refresh(yy)) goto l118;  goto l114;
-  l118:;	  yy->__pos= yypos114; yy->__thunkpos= yythunkpos114;  if (!yy_option_connect_timeout(yy)) goto l119;  goto l114;
-  l119:;	  yy->__pos= yypos114; yy->__thunkpos= yythunkpos114;  if (!yy_option_mode(yy)) goto l113;
+  {  int yypos116= yy->__pos, yythunkpos116= yy->__thunkpos;  if (!yy_option_timeout(yy)) goto l117;  goto l116;
+  l117:;	  yy->__pos= yypos116; yy->__thunkpos= yythunkpos116;  if (!yy_option_source(yy)) goto l118;  goto l116;
+  l118:;	  yy->__pos= yypos116; yy->__thunkpos= yythunkpos116;  if (!yy_option_keepalive(yy)) goto l119;  goto l116;
+  l119:;	  yy->__pos= yypos116; yy->__thunkpos= yythunkpos116;  if (!yy_option_dns_refresh(yy)) goto l120;  goto l116;
+  l120:;	  yy->__pos= yypos116; yy->__thunkpos= yythunkpos116;  if (!yy_option_connect_timeout(yy)) goto l121;  goto l116;
+  l121:;	  yy->__pos= yypos116; yy->__thunkpos= yythunkpos116;  if (!yy_option_mode(yy)) goto l115;
   }
-  l114:;	
+  l116:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "option", yy->__buf+yy->__pos));
   return 1;
-  l113:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l115:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_option_list(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "option_list"));  if (!yy_option(yy)) goto l120;
-  {  int yypos121= yy->__pos, yythunkpos121= yy->__thunkpos;
-  {  int yypos123= yy->__pos, yythunkpos123= yy->__thunkpos;  if (!yy__(yy)) goto l123;  goto l124;
-  l123:;	  yy->__pos= yypos123; yy->__thunkpos= yythunkpos123;
-  }
-  l124:;	  if (!yymatchChar(yy, ',')) goto l121;
+  yyprintf((stderr, "%s\n", "option_list"));  if (!yy_option(yy)) goto l122;
+  {  int yypos123= yy->__pos, yythunkpos123= yy->__thunkpos;
   {  int yypos125= yy->__pos, yythunkpos125= yy->__thunkpos;  if (!yy__(yy)) goto l125;  goto l126;
   l125:;	  yy->__pos= yypos125; yy->__thunkpos= yythunkpos125;
   }
-  l126:;	  if (!yy_option_list(yy)) goto l121;  goto l122;
-  l121:;	  yy->__pos= yypos121; yy->__thunkpos= yythunkpos121;
+  l126:;	  if (!yymatchChar(yy, ',')) goto l123;
+  {  int yypos127= yy->__pos, yythunkpos127= yy->__thunkpos;  if (!yy__(yy)) goto l127;  goto l128;
+  l127:;	  yy->__pos= yypos127; yy->__thunkpos= yythunkpos127;
   }
-  l122:;	
+  l128:;	  if (!yy_option_list(yy)) goto l123;  goto l124;
+  l123:;	  yy->__pos= yypos123; yy->__thunkpos= yythunkpos123;
+  }
+  l124:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "option_list", yy->__buf+yy->__pos));
   return 1;
-  l120:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l122:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "option_list", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_full_port(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "full_port"));  if (!yy_port(yy)) goto l127;  if (!yy_proto(yy)) goto l127;
+  yyprintf((stderr, "%s\n", "full_port"));  if (!yy_port(yy)) goto l129;  if (!yy_proto(yy)) goto l129;
   yyprintf((stderr, "  ok   %s @ %s\n", "full_port", yy->__buf+yy->__pos));
   return 1;
-  l127:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l129:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "full_port", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_address(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "address"));
-  {  int yypos129= yy->__pos, yythunkpos129= yy->__thunkpos;  if (!yy_ipv4(yy)) goto l130;  goto l129;
-  l130:;	  yy->__pos= yypos129; yy->__thunkpos= yythunkpos129;  if (!yy_ipv6(yy)) goto l131;  goto l129;
-  l131:;	  yy->__pos= yypos129; yy->__thunkpos= yythunkpos129;  if (!yy_hostname(yy)) goto l128;
+  {  int yypos131= yy->__pos, yythunkpos131= yy->__thunkpos;  if (!yy_ipv4(yy)) goto l132;  goto l131;
+  l132:;	  yy->__pos= yypos131; yy->__thunkpos= yythunkpos131;  if (!yy_ipv6(yy)) goto l133;  goto l131;
+  l133:;	  yy->__pos= yypos131; yy->__thunkpos= yythunkpos131;  if (!yy_hostname(yy)) goto l130;
   }
-  l129:;	
+  l131:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "address", yy->__buf+yy->__pos));
   return 1;
-  l128:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l130:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "address", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_unix_path(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "unix_path"));
-  {  int yypos133= yy->__pos, yythunkpos133= yy->__thunkpos;  if (!yymatchChar(yy, '@')) goto l134;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l134;
-  l135:;	
-  {  int yypos136= yy->__pos, yythunkpos136= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l136;  goto l135;
-  l136:;	  yy->__pos= yypos136; yy->__thunkpos= yythunkpos136;
-  }  goto l133;
-  l134:;	  yy->__pos= yypos133; yy->__thunkpos= yythunkpos133;  if (!yymatchChar(yy, '/')) goto l132;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l132;
+  {  int yypos135= yy->__pos, yythunkpos135= yy->__thunkpos;  if (!yymatchChar(yy, '@')) goto l136;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l136;
   l137:;	
   {  int yypos138= yy->__pos, yythunkpos138= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l138;  goto l137;
   l138:;	  yy->__pos= yypos138; yy->__thunkpos= yythunkpos138;
+  }  goto l135;
+  l136:;	  yy->__pos= yypos135; yy->__thunkpos= yythunkpos135;  if (!yymatchChar(yy, '/')) goto l134;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l134;
+  l139:;	
+  {  int yypos140= yy->__pos, yythunkpos140= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\377\331\377\377\376\377\377\377\377\377\377\327\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377")) goto l140;  goto l139;
+  l140:;	  yy->__pos= yypos140; yy->__thunkpos= yythunkpos140;
   }
   }
-  l133:;	
+  l135:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "unix_path", yy->__buf+yy->__pos));
   return 1;
-  l132:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l134:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "unix_path", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_connect_port(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "connect_port"));  if (!yy_full_port(yy)) goto l139;  yyDo(yy, yy_1_connect_port, yy->__begin, yy->__end);
+  yyprintf((stderr, "%s\n", "connect_port"));  if (!yy_full_port(yy)) goto l141;  yyDo(yy, yy_1_connect_port, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "connect_port", yy->__buf+yy->__pos));
   return 1;
-  l139:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l141:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "connect_port", yy->__buf+yy->__pos));
   return 0;
 }
@@ -1782,19 +1792,19 @@ YY_RULE(int) yy_connect_address(yycontext *yy)
   yyprintf((stderr, "%s\n", "connect_address"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l140;
+if (!(YY_BEGIN)) goto l142;
 #undef yytext
 #undef yyleng
-  }  if (!yy_address(yy)) goto l140;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_address(yy)) goto l142;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l140;
+if (!(YY_END)) goto l142;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_connect_address, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "connect_address", yy->__buf+yy->__pos));
   return 1;
-  l140:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l142:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "connect_address", yy->__buf+yy->__pos));
   return 0;
 }
@@ -1803,28 +1813,28 @@ YY_RULE(int) yy_unix_connect(yycontext *yy)
   yyprintf((stderr, "%s\n", "unix_connect"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l141;
+if (!(YY_BEGIN)) goto l143;
 #undef yytext
 #undef yyleng
-  }  if (!yymatchString(yy, "unix:")) goto l141;  if (!yy_unix_path(yy)) goto l141;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yymatchString(yy, "unix:")) goto l143;  if (!yy_unix_path(yy)) goto l143;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l141;
+if (!(YY_END)) goto l143;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_unix_connect, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "unix_connect", yy->__buf+yy->__pos));
   return 1;
-  l141:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l143:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "unix_connect", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_bind_port(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "bind_port"));  if (!yy_full_port(yy)) goto l142;  yyDo(yy, yy_1_bind_port, yy->__begin, yy->__end);
+  yyprintf((stderr, "%s\n", "bind_port"));  if (!yy_full_port(yy)) goto l144;  yyDo(yy, yy_1_bind_port, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "bind_port", yy->__buf+yy->__pos));
   return 1;
-  l142:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l144:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "bind_port", yy->__buf+yy->__pos));
   return 0;
 }
@@ -1833,19 +1843,19 @@ YY_RULE(int) yy_bind_address(yycontext *yy)
   yyprintf((stderr, "%s\n", "bind_address"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l143;
+if (!(YY_BEGIN)) goto l145;
 #undef yytext
 #undef yyleng
-  }  if (!yy_address(yy)) goto l143;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_address(yy)) goto l145;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l143;
+if (!(YY_END)) goto l145;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_bind_address, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "bind_address", yy->__buf+yy->__pos));
   return 1;
-  l143:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l145:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "bind_address", yy->__buf+yy->__pos));
   return 0;
 }
@@ -1854,177 +1864,135 @@ YY_RULE(int) yy_unix_bind(yycontext *yy)
   yyprintf((stderr, "%s\n", "unix_bind"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l144;
+if (!(YY_BEGIN)) goto l146;
 #undef yytext
 #undef yyleng
-  }  if (!yymatchString(yy, "unix:")) goto l144;  if (!yy_unix_path(yy)) goto l144;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yymatchString(yy, "unix:")) goto l146;  if (!yy_unix_path(yy)) goto l146;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l144;
+if (!(YY_END)) goto l146;
 #undef yytext
 #undef yyleng
   }  yyDo(yy, yy_1_unix_bind, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "unix_bind", yy->__buf+yy->__pos));
   return 1;
-  l144:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l146:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "unix_bind", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_server_options(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "server_options"));  if (!yymatchChar(yy, '[')) goto l145;
-  {  int yypos146= yy->__pos, yythunkpos146= yy->__thunkpos;  if (!yy__(yy)) goto l146;  goto l147;
-  l146:;	  yy->__pos= yypos146; yy->__thunkpos= yythunkpos146;
-  }
-  l147:;	  if (!yy_option_list(yy)) goto l145;
+  yyprintf((stderr, "%s\n", "server_options"));  if (!yymatchChar(yy, '[')) goto l147;
   {  int yypos148= yy->__pos, yythunkpos148= yy->__thunkpos;  if (!yy__(yy)) goto l148;  goto l149;
   l148:;	  yy->__pos= yypos148; yy->__thunkpos= yythunkpos148;
   }
-  l149:;	  if (!yymatchChar(yy, ']')) goto l145;
+  l149:;	  if (!yy_option_list(yy)) goto l147;
+  {  int yypos150= yy->__pos, yythunkpos150= yy->__thunkpos;  if (!yy__(yy)) goto l150;  goto l151;
+  l150:;	  yy->__pos= yypos150; yy->__thunkpos= yythunkpos150;
+  }
+  l151:;	  if (!yymatchChar(yy, ']')) goto l147;
   yyprintf((stderr, "  ok   %s @ %s\n", "server_options", yy->__buf+yy->__pos));
   return 1;
-  l145:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l147:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "server_options", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_connect_spec(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "connect_spec"));
-  {  int yypos151= yy->__pos, yythunkpos151= yy->__thunkpos;  if (!yy_unix_connect(yy)) goto l152;  goto l151;
-  l152:;	  yy->__pos= yypos151; yy->__thunkpos= yythunkpos151;  if (!yy_connect_address(yy)) goto l150;  if (!yy__(yy)) goto l150;  if (!yy_connect_port(yy)) goto l150;
+  {  int yypos153= yy->__pos, yythunkpos153= yy->__thunkpos;  if (!yy_unix_connect(yy)) goto l154;  goto l153;
+  l154:;	  yy->__pos= yypos153; yy->__thunkpos= yythunkpos153;  if (!yy_connect_address(yy)) goto l152;  if (!yy__(yy)) goto l152;  if (!yy_connect_port(yy)) goto l152;
   }
-  l151:;	
+  l153:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "connect_spec", yy->__buf+yy->__pos));
   return 1;
-  l150:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l152:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "connect_spec", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_bind_spec(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "bind_spec"));
-  {  int yypos154= yy->__pos, yythunkpos154= yy->__thunkpos;  if (!yy_unix_bind(yy)) goto l155;  goto l154;
-  l155:;	  yy->__pos= yypos154; yy->__thunkpos= yythunkpos154;  if (!yy_bind_address(yy)) goto l153;  if (!yy__(yy)) goto l153;  if (!yy_bind_port(yy)) goto l153;
+  {  int yypos156= yy->__pos, yythunkpos156= yy->__thunkpos;  if (!yy_unix_bind(yy)) goto l157;  goto l156;
+  l157:;	  yy->__pos= yypos156; yy->__thunkpos= yythunkpos156;  if (!yy_bind_address(yy)) goto l155;  if (!yy__(yy)) goto l155;  if (!yy_bind_port(yy)) goto l155;
   }
-  l154:;	
+  l156:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "bind_spec", yy->__buf+yy->__pos));
   return 1;
-  l153:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l155:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "bind_spec", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_include_directive(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "include_directive"));  if (!yymatchString(yy, "include")) goto l156;  if (!yy__(yy)) goto l156;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l156;
-#undef yytext
-#undef yyleng
-  }  if (!yy_filename(yy)) goto l156;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_END)) goto l156;
-#undef yytext
-#undef yyleng
-  }  yyDo(yy, yy_1_include_directive, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "include_directive", yy->__buf+yy->__pos));
-  return 1;
-  l156:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "include_directive", yy->__buf+yy->__pos));
-  return 0;
-}
-YY_RULE(int) yy_statsloginterval(yycontext *yy)
-{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "statsloginterval"));  if (!yymatchString(yy, "statsloginterval")) goto l157;  if (!yy__(yy)) goto l157;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l157;
-#undef yytext
-#undef yyleng
-  }  if (!yy_number(yy)) goto l157;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_END)) goto l157;
-#undef yytext
-#undef yyleng
-  }  yyDo(yy, yy_1_statsloginterval, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "statsloginterval", yy->__buf+yy->__pos));
-  return 1;
-  l157:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "statsloginterval", yy->__buf+yy->__pos));
-  return 0;
-}
-YY_RULE(int) yy_statusformat(yycontext *yy)
-{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "statusformat"));  if (!yymatchString(yy, "statusformat")) goto l158;  if (!yy__(yy)) goto l158;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "include_directive"));  if (!yymatchString(yy, "include")) goto l158;  if (!yy__(yy)) goto l158;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l158;
 #undef yytext
 #undef yyleng
-  }
-  {  int yypos159= yy->__pos, yythunkpos159= yy->__thunkpos;  if (!yymatchString(yy, "json")) goto l160;  goto l159;
-  l160:;	  yy->__pos= yypos159; yy->__thunkpos= yythunkpos159;  if (!yymatchString(yy, "text")) goto l158;
-  }
-  l159:;	  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_filename(yy)) goto l158;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l158;
 #undef yytext
 #undef yyleng
+  }  yyDo(yy, yy_1_include_directive, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "include_directive", yy->__buf+yy->__pos));
+  return 1;
+  l158:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  yyprintf((stderr, "  fail %s @ %s\n", "include_directive", yy->__buf+yy->__pos));
+  return 0;
+}
+YY_RULE(int) yy_statsloginterval(yycontext *yy)
+{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
+  yyprintf((stderr, "%s\n", "statsloginterval"));  if (!yymatchString(yy, "statsloginterval")) goto l159;  if (!yy__(yy)) goto l159;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_BEGIN)) goto l159;
+#undef yytext
+#undef yyleng
+  }  if (!yy_number(yy)) goto l159;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_END)) goto l159;
+#undef yytext
+#undef yyleng
+  }  yyDo(yy, yy_1_statsloginterval, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "statsloginterval", yy->__buf+yy->__pos));
+  return 1;
+  l159:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  yyprintf((stderr, "  fail %s @ %s\n", "statsloginterval", yy->__buf+yy->__pos));
+  return 0;
+}
+YY_RULE(int) yy_statusformat(yycontext *yy)
+{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
+  yyprintf((stderr, "%s\n", "statusformat"));  if (!yymatchString(yy, "statusformat")) goto l160;  if (!yy__(yy)) goto l160;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_BEGIN)) goto l160;
+#undef yytext
+#undef yyleng
+  }
+  {  int yypos161= yy->__pos, yythunkpos161= yy->__thunkpos;  if (!yymatchString(yy, "json")) goto l162;  goto l161;
+  l162:;	  yy->__pos= yypos161; yy->__thunkpos= yythunkpos161;  if (!yymatchString(yy, "text")) goto l160;
+  }
+  l161:;	  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_END)) goto l160;
+#undef yytext
+#undef yyleng
   }  yyDo(yy, yy_1_statusformat, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "statusformat", yy->__buf+yy->__pos));
   return 1;
-  l158:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l160:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "statusformat", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_statusinterval(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "statusinterval"));  if (!yymatchString(yy, "statusinterval")) goto l161;  if (!yy__(yy)) goto l161;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l161;
-#undef yytext
-#undef yyleng
-  }  if (!yy_number(yy)) goto l161;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_END)) goto l161;
-#undef yytext
-#undef yyleng
-  }  yyDo(yy, yy_1_statusinterval, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "statusinterval", yy->__buf+yy->__pos));
-  return 1;
-  l161:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "statusinterval", yy->__buf+yy->__pos));
-  return 0;
-}
-YY_RULE(int) yy_statusfile(yycontext *yy)
-{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "statusfile"));  if (!yymatchString(yy, "statusfile")) goto l162;  if (!yy__(yy)) goto l162;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l162;
-#undef yytext
-#undef yyleng
-  }  if (!yy_filename(yy)) goto l162;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_END)) goto l162;
-#undef yytext
-#undef yyleng
-  }  yyDo(yy, yy_1_statusfile, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "statusfile", yy->__buf+yy->__pos));
-  return 1;
-  l162:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "statusfile", yy->__buf+yy->__pos));
-  return 0;
-}
-YY_RULE(int) yy_max_udp_connections(yycontext *yy)
-{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "max_udp_connections"));  if (!yymatchString(yy, "max-udp-connections")) goto l163;  if (!yy__(yy)) goto l163;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "statusinterval"));  if (!yymatchString(yy, "statusinterval")) goto l163;  if (!yy__(yy)) goto l163;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l163;
@@ -2036,37 +2004,37 @@ if (!(YY_BEGIN)) goto l163;
 if (!(YY_END)) goto l163;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_max_udp_connections, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "max_udp_connections", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_statusinterval, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "statusinterval", yy->__buf+yy->__pos));
   return 1;
   l163:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "max_udp_connections", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "statusinterval", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_listen_backlog(yycontext *yy)
+YY_RULE(int) yy_statusfile(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "listen_backlog"));  if (!yymatchString(yy, "listen-backlog")) goto l164;  if (!yy__(yy)) goto l164;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "statusfile"));  if (!yymatchString(yy, "statusfile")) goto l164;  if (!yy__(yy)) goto l164;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l164;
 #undef yytext
 #undef yyleng
-  }  if (!yy_number(yy)) goto l164;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_filename(yy)) goto l164;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l164;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_listen_backlog, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "listen_backlog", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_statusfile, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "statusfile", yy->__buf+yy->__pos));
   return 1;
   l164:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "listen_backlog", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "statusfile", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_pool_trim_delay(yycontext *yy)
+YY_RULE(int) yy_max_udp_connections(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "pool_trim_delay"));  if (!yymatchString(yy, "pool-trim-delay")) goto l165;  if (!yy__(yy)) goto l165;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "max_udp_connections"));  if (!yymatchString(yy, "max-udp-connections")) goto l165;  if (!yy__(yy)) goto l165;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l165;
@@ -2078,16 +2046,16 @@ if (!(YY_BEGIN)) goto l165;
 if (!(YY_END)) goto l165;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_pool_trim_delay, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "pool_trim_delay", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_max_udp_connections, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "max_udp_connections", yy->__buf+yy->__pos));
   return 1;
   l165:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "pool_trim_delay", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "max_udp_connections", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_pool_max_free(yycontext *yy)
+YY_RULE(int) yy_listen_backlog(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "pool_max_free"));  if (!yymatchString(yy, "pool-max-free")) goto l166;  if (!yy__(yy)) goto l166;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "listen_backlog"));  if (!yymatchString(yy, "listen-backlog")) goto l166;  if (!yy__(yy)) goto l166;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l166;
@@ -2099,16 +2067,16 @@ if (!(YY_BEGIN)) goto l166;
 if (!(YY_END)) goto l166;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_pool_max_free, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "pool_max_free", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_listen_backlog, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "listen_backlog", yy->__buf+yy->__pos));
   return 1;
   l166:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "pool_max_free", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "listen_backlog", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_pool_min_free(yycontext *yy)
+YY_RULE(int) yy_pool_trim_delay(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "pool_min_free"));  if (!yymatchString(yy, "pool-min-free")) goto l167;  if (!yy__(yy)) goto l167;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "pool_trim_delay"));  if (!yymatchString(yy, "pool-trim-delay")) goto l167;  if (!yy__(yy)) goto l167;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l167;
@@ -2120,16 +2088,16 @@ if (!(YY_BEGIN)) goto l167;
 if (!(YY_END)) goto l167;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_pool_min_free, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "pool_min_free", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_pool_trim_delay, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "pool_trim_delay", yy->__buf+yy->__pos));
   return 1;
   l167:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "pool_min_free", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "pool_trim_delay", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_connect_timeout_global(yycontext *yy)
+YY_RULE(int) yy_pool_max_free(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "connect_timeout_global"));  if (!yymatchString(yy, "connect-timeout")) goto l168;  if (!yy__(yy)) goto l168;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "pool_max_free"));  if (!yymatchString(yy, "pool-max-free")) goto l168;  if (!yy__(yy)) goto l168;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l168;
@@ -2141,243 +2109,285 @@ if (!(YY_BEGIN)) goto l168;
 if (!(YY_END)) goto l168;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_connect_timeout_global, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "connect_timeout_global", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_pool_max_free, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "pool_max_free", yy->__buf+yy->__pos));
   return 1;
   l168:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "connect_timeout_global", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "pool_max_free", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_dns_multi_ip_proto_global(yycontext *yy)
+YY_RULE(int) yy_pool_min_free(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "dns_multi_ip_proto_global"));  if (!yymatchString(yy, "dns-multi-ip-proto")) goto l169;  if (!yy__(yy)) goto l169;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "pool_min_free"));  if (!yymatchString(yy, "pool-min-free")) goto l169;  if (!yy__(yy)) goto l169;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l169;
 #undef yytext
 #undef yyleng
-  }  if (!yy_proto_filter_value(yy)) goto l169;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_number(yy)) goto l169;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l169;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_dns_multi_ip_proto_global, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "dns_multi_ip_proto_global", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_pool_min_free, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "pool_min_free", yy->__buf+yy->__pos));
   return 1;
   l169:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "dns_multi_ip_proto_global", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "pool_min_free", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_dns_multi_ip_expand_global(yycontext *yy)
+YY_RULE(int) yy_connect_timeout_global(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "dns_multi_ip_expand_global"));  if (!yymatchString(yy, "dns-multi-ip-expand")) goto l170;  if (!yy__(yy)) goto l170;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "connect_timeout_global"));  if (!yymatchString(yy, "connect-timeout")) goto l170;  if (!yy__(yy)) goto l170;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l170;
 #undef yytext
 #undef yyleng
-  }  if (!yy_keepalive_value(yy)) goto l170;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_number(yy)) goto l170;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l170;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_dns_multi_ip_expand_global, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "dns_multi_ip_expand_global", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_connect_timeout_global, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "connect_timeout_global", yy->__buf+yy->__pos));
   return 1;
   l170:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "dns_multi_ip_expand_global", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "connect_timeout_global", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_dns_refresh_global(yycontext *yy)
+YY_RULE(int) yy_dns_multi_ip_proto_global(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "dns_refresh_global"));  if (!yymatchString(yy, "dns-refresh")) goto l171;  if (!yy__(yy)) goto l171;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "dns_multi_ip_proto_global"));  if (!yymatchString(yy, "dns-multi-ip-proto")) goto l171;  if (!yy__(yy)) goto l171;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l171;
 #undef yytext
 #undef yyleng
-  }  if (!yy_number(yy)) goto l171;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_proto_filter_value(yy)) goto l171;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l171;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_dns_refresh_global, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "dns_refresh_global", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_dns_multi_ip_proto_global, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "dns_multi_ip_proto_global", yy->__buf+yy->__pos));
   return 1;
   l171:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "dns_refresh_global", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "dns_multi_ip_proto_global", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_buffersize(yycontext *yy)
+YY_RULE(int) yy_dns_multi_ip_expand_global(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "buffersize"));  if (!yymatchString(yy, "buffersize")) goto l172;  if (!yy__(yy)) goto l172;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "dns_multi_ip_expand_global"));  if (!yymatchString(yy, "dns-multi-ip-expand")) goto l172;  if (!yy__(yy)) goto l172;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l172;
 #undef yytext
 #undef yyleng
-  }  if (!yy_number(yy)) goto l172;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_keepalive_value(yy)) goto l172;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l172;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_buffersize, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "buffersize", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_dns_multi_ip_expand_global, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "dns_multi_ip_expand_global", yy->__buf+yy->__pos));
   return 1;
   l172:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "buffersize", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "dns_multi_ip_expand_global", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_logcommon(yycontext *yy)
+YY_RULE(int) yy_dns_refresh_global(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "logcommon"));  if (!yymatchString(yy, "logcommon")) goto l173;  yyDo(yy, yy_1_logcommon, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "logcommon", yy->__buf+yy->__pos));
+  yyprintf((stderr, "%s\n", "dns_refresh_global"));  if (!yymatchString(yy, "dns-refresh")) goto l173;  if (!yy__(yy)) goto l173;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_BEGIN)) goto l173;
+#undef yytext
+#undef yyleng
+  }  if (!yy_number(yy)) goto l173;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_END)) goto l173;
+#undef yytext
+#undef yyleng
+  }  yyDo(yy, yy_1_dns_refresh_global, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "dns_refresh_global", yy->__buf+yy->__pos));
   return 1;
   l173:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "logcommon", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "dns_refresh_global", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_pidfile(yycontext *yy)
+YY_RULE(int) yy_buffersize(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "pidfile"));  if (!yymatchString(yy, "pidfile")) goto l174;  if (!yy__(yy)) goto l174;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "buffersize"));  if (!yymatchString(yy, "buffersize")) goto l174;  if (!yy__(yy)) goto l174;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l174;
 #undef yytext
 #undef yyleng
-  }  if (!yy_filename(yy)) goto l174;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_number(yy)) goto l174;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l174;
 #undef yytext
 #undef yyleng
-  }  yyDo(yy, yy_1_pidfile, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "pidfile", yy->__buf+yy->__pos));
+  }  yyDo(yy, yy_1_buffersize, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "buffersize", yy->__buf+yy->__pos));
   return 1;
   l174:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "pidfile", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "buffersize", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_logfile(yycontext *yy)
+YY_RULE(int) yy_logcommon(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "logfile"));  if (!yymatchString(yy, "logfile")) goto l175;  if (!yy__(yy)) goto l175;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l175;
-#undef yytext
-#undef yyleng
-  }  if (!yy_filename(yy)) goto l175;  yyText(yy, yy->__begin, yy->__end);  {
-#define yytext yy->__text
-#define yyleng yy->__textlen
-if (!(YY_END)) goto l175;
-#undef yytext
-#undef yyleng
-  }  yyDo(yy, yy_1_logfile, yy->__begin, yy->__end);
-  yyprintf((stderr, "  ok   %s @ %s\n", "logfile", yy->__buf+yy->__pos));
+  yyprintf((stderr, "%s\n", "logcommon"));  if (!yymatchString(yy, "logcommon")) goto l175;  yyDo(yy, yy_1_logcommon, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "logcommon", yy->__buf+yy->__pos));
   return 1;
   l175:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
-  yyprintf((stderr, "  fail %s @ %s\n", "logfile", yy->__buf+yy->__pos));
+  yyprintf((stderr, "  fail %s @ %s\n", "logcommon", yy->__buf+yy->__pos));
   return 0;
 }
-YY_RULE(int) yy_auth_rule(yycontext *yy)
+YY_RULE(int) yy_pidfile(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "auth_rule"));  if (!yy_auth_key(yy)) goto l176;  if (!yy__(yy)) goto l176;  yyText(yy, yy->__begin, yy->__end);  {
+  yyprintf((stderr, "%s\n", "pidfile"));  if (!yymatchString(yy, "pidfile")) goto l176;  if (!yy__(yy)) goto l176;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_BEGIN)) goto l176;
 #undef yytext
 #undef yyleng
-  }  if (!yy_pattern(yy)) goto l176;  yyText(yy, yy->__begin, yy->__end);  {
+  }  if (!yy_filename(yy)) goto l176;  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
 if (!(YY_END)) goto l176;
 #undef yytext
 #undef yyleng
+  }  yyDo(yy, yy_1_pidfile, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "pidfile", yy->__buf+yy->__pos));
+  return 1;
+  l176:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  yyprintf((stderr, "  fail %s @ %s\n", "pidfile", yy->__buf+yy->__pos));
+  return 0;
+}
+YY_RULE(int) yy_logfile(yycontext *yy)
+{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
+  yyprintf((stderr, "%s\n", "logfile"));  if (!yymatchString(yy, "logfile")) goto l177;  if (!yy__(yy)) goto l177;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_BEGIN)) goto l177;
+#undef yytext
+#undef yyleng
+  }  if (!yy_filename(yy)) goto l177;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_END)) goto l177;
+#undef yytext
+#undef yyleng
+  }  yyDo(yy, yy_1_logfile, yy->__begin, yy->__end);
+  yyprintf((stderr, "  ok   %s @ %s\n", "logfile", yy->__buf+yy->__pos));
+  return 1;
+  l177:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  yyprintf((stderr, "  fail %s @ %s\n", "logfile", yy->__buf+yy->__pos));
+  return 0;
+}
+YY_RULE(int) yy_auth_rule(yycontext *yy)
+{  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
+  yyprintf((stderr, "%s\n", "auth_rule"));  if (!yy_auth_key(yy)) goto l178;  if (!yy__(yy)) goto l178;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_BEGIN)) goto l178;
+#undef yytext
+#undef yyleng
+  }  if (!yy_pattern(yy)) goto l178;  yyText(yy, yy->__begin, yy->__end);  {
+#define yytext yy->__text
+#define yyleng yy->__textlen
+if (!(YY_END)) goto l178;
+#undef yytext
+#undef yyleng
   }  yyDo(yy, yy_1_auth_rule, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "auth_rule", yy->__buf+yy->__pos));
   return 1;
-  l176:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l178:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "auth_rule", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_server_rule(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "server_rule"));  if (!yy_bind_spec(yy)) goto l177;  if (!yy__(yy)) goto l177;  if (!yy_connect_spec(yy)) goto l177;
-  {  int yypos178= yy->__pos, yythunkpos178= yy->__thunkpos;
-  {  int yypos180= yy->__pos, yythunkpos180= yy->__thunkpos;  if (!yy__(yy)) goto l180;  goto l181;
+  yyprintf((stderr, "%s\n", "server_rule"));  if (!yy_bind_spec(yy)) goto l179;  if (!yy__(yy)) goto l179;  if (!yy_connect_spec(yy)) goto l179;
+  {  int yypos180= yy->__pos, yythunkpos180= yy->__thunkpos;
+  {  int yypos182= yy->__pos, yythunkpos182= yy->__thunkpos;  if (!yy__(yy)) goto l182;  goto l183;
+  l182:;	  yy->__pos= yypos182; yy->__thunkpos= yythunkpos182;
+  }
+  l183:;	  if (!yy_server_options(yy)) goto l180;  goto l181;
   l180:;	  yy->__pos= yypos180; yy->__thunkpos= yythunkpos180;
   }
-  l181:;	  if (!yy_server_options(yy)) goto l178;  goto l179;
-  l178:;	  yy->__pos= yypos178; yy->__thunkpos= yythunkpos178;
-  }
-  l179:;	  yyDo(yy, yy_1_server_rule, yy->__begin, yy->__end);
+  l181:;	  yyDo(yy, yy_1_server_rule, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "server_rule", yy->__buf+yy->__pos));
   return 1;
-  l177:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l179:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "server_rule", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_comment(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "comment"));  if (!yymatchChar(yy, '#')) goto l182;
-  l183:;	
-  {  int yypos184= yy->__pos, yythunkpos184= yy->__thunkpos;
-  {  int yypos185= yy->__pos, yythunkpos185= yy->__thunkpos;  if (!yy_eol(yy)) goto l185;  goto l184;
-  l185:;	  yy->__pos= yypos185; yy->__thunkpos= yythunkpos185;
-  }  if (!yymatchDot(yy)) goto l184;  goto l183;
-  l184:;	  yy->__pos= yypos184; yy->__thunkpos= yythunkpos184;
+  yyprintf((stderr, "%s\n", "comment"));  if (!yymatchChar(yy, '#')) goto l184;
+  l185:;	
+  {  int yypos186= yy->__pos, yythunkpos186= yy->__thunkpos;
+  {  int yypos187= yy->__pos, yythunkpos187= yy->__thunkpos;  if (!yy_eol(yy)) goto l187;  goto l186;
+  l187:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;
+  }  if (!yymatchDot(yy)) goto l186;  goto l185;
+  l186:;	  yy->__pos= yypos186; yy->__thunkpos= yythunkpos186;
   }
   yyprintf((stderr, "  ok   %s @ %s\n", "comment", yy->__buf+yy->__pos));
   return 1;
-  l182:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l184:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "comment", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_command(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "command"));
-  {  int yypos187= yy->__pos, yythunkpos187= yy->__thunkpos;  if (!yy_server_rule(yy)) goto l188;  goto l187;
-  l188:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_auth_rule(yy)) goto l189;  goto l187;
-  l189:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_logfile(yy)) goto l190;  goto l187;
-  l190:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_pidfile(yy)) goto l191;  goto l187;
-  l191:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_logcommon(yy)) goto l192;  goto l187;
-  l192:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_buffersize(yy)) goto l193;  goto l187;
-  l193:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_dns_refresh_global(yy)) goto l194;  goto l187;
-  l194:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_dns_multi_ip_expand_global(yy)) goto l195;  goto l187;
-  l195:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_dns_multi_ip_proto_global(yy)) goto l196;  goto l187;
-  l196:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_connect_timeout_global(yy)) goto l197;  goto l187;
-  l197:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_pool_min_free(yy)) goto l198;  goto l187;
-  l198:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_pool_max_free(yy)) goto l199;  goto l187;
-  l199:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_pool_trim_delay(yy)) goto l200;  goto l187;
-  l200:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_listen_backlog(yy)) goto l201;  goto l187;
-  l201:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_max_udp_connections(yy)) goto l202;  goto l187;
-  l202:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_statusfile(yy)) goto l203;  goto l187;
-  l203:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_statusinterval(yy)) goto l204;  goto l187;
-  l204:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_statusformat(yy)) goto l205;  goto l187;
-  l205:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_statsloginterval(yy)) goto l206;  goto l187;
-  l206:;	  yy->__pos= yypos187; yy->__thunkpos= yythunkpos187;  if (!yy_include_directive(yy)) goto l186;
+  {  int yypos189= yy->__pos, yythunkpos189= yy->__thunkpos;  if (!yy_server_rule(yy)) goto l190;  goto l189;
+  l190:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_auth_rule(yy)) goto l191;  goto l189;
+  l191:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_logfile(yy)) goto l192;  goto l189;
+  l192:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_pidfile(yy)) goto l193;  goto l189;
+  l193:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_logcommon(yy)) goto l194;  goto l189;
+  l194:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_buffersize(yy)) goto l195;  goto l189;
+  l195:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_dns_refresh_global(yy)) goto l196;  goto l189;
+  l196:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_dns_multi_ip_expand_global(yy)) goto l197;  goto l189;
+  l197:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_dns_multi_ip_proto_global(yy)) goto l198;  goto l189;
+  l198:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_connect_timeout_global(yy)) goto l199;  goto l189;
+  l199:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_pool_min_free(yy)) goto l200;  goto l189;
+  l200:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_pool_max_free(yy)) goto l201;  goto l189;
+  l201:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_pool_trim_delay(yy)) goto l202;  goto l189;
+  l202:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_listen_backlog(yy)) goto l203;  goto l189;
+  l203:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_max_udp_connections(yy)) goto l204;  goto l189;
+  l204:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_statusfile(yy)) goto l205;  goto l189;
+  l205:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_statusinterval(yy)) goto l206;  goto l189;
+  l206:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_statusformat(yy)) goto l207;  goto l189;
+  l207:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_statsloginterval(yy)) goto l208;  goto l189;
+  l208:;	  yy->__pos= yypos189; yy->__thunkpos= yythunkpos189;  if (!yy_include_directive(yy)) goto l188;
   }
-  l187:;	
+  l189:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "command", yy->__buf+yy->__pos));
   return 1;
-  l186:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l188:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "command", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy__(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
-  yyprintf((stderr, "%s\n", "_"));  if (!yymatchClass(yy, (unsigned char *)"\000\002\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l207;
-  l208:;	
-  {  int yypos209= yy->__pos, yythunkpos209= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\000\002\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l209;  goto l208;
-  l209:;	  yy->__pos= yypos209; yy->__thunkpos= yythunkpos209;
+  yyprintf((stderr, "%s\n", "_"));  if (!yymatchClass(yy, (unsigned char *)"\000\002\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l209;
+  l210:;	
+  {  int yypos211= yy->__pos, yythunkpos211= yy->__thunkpos;  if (!yymatchClass(yy, (unsigned char *)"\000\002\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000")) goto l211;  goto l210;
+  l211:;	  yy->__pos= yypos211; yy->__thunkpos= yythunkpos211;
   }
   yyprintf((stderr, "  ok   %s @ %s\n", "_", yy->__buf+yy->__pos));
   return 1;
-  l207:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l209:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "_", yy->__buf+yy->__pos));
   return 0;
 }
@@ -2386,71 +2396,71 @@ YY_RULE(int) yy_invalid_syntax(yycontext *yy)
   yyprintf((stderr, "%s\n", "invalid_syntax"));  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_BEGIN)) goto l210;
+if (!(YY_BEGIN)) goto l212;
 #undef yytext
 #undef yyleng
   }
-  {  int yypos213= yy->__pos, yythunkpos213= yy->__thunkpos;  if (!yy_eol(yy)) goto l213;  goto l210;
-  l213:;	  yy->__pos= yypos213; yy->__thunkpos= yythunkpos213;
-  }  if (!yymatchDot(yy)) goto l210;
-  l211:;	
-  {  int yypos212= yy->__pos, yythunkpos212= yy->__thunkpos;
-  {  int yypos214= yy->__pos, yythunkpos214= yy->__thunkpos;  if (!yy_eol(yy)) goto l214;  goto l212;
+  {  int yypos215= yy->__pos, yythunkpos215= yy->__thunkpos;  if (!yy_eol(yy)) goto l215;  goto l212;
+  l215:;	  yy->__pos= yypos215; yy->__thunkpos= yythunkpos215;
+  }  if (!yymatchDot(yy)) goto l212;
+  l213:;	
+  {  int yypos214= yy->__pos, yythunkpos214= yy->__thunkpos;
+  {  int yypos216= yy->__pos, yythunkpos216= yy->__thunkpos;  if (!yy_eol(yy)) goto l216;  goto l214;
+  l216:;	  yy->__pos= yypos216; yy->__thunkpos= yythunkpos216;
+  }  if (!yymatchDot(yy)) goto l214;  goto l213;
   l214:;	  yy->__pos= yypos214; yy->__thunkpos= yythunkpos214;
-  }  if (!yymatchDot(yy)) goto l212;  goto l211;
-  l212:;	  yy->__pos= yypos212; yy->__thunkpos= yythunkpos212;
   }  yyText(yy, yy->__begin, yy->__end);  {
 #define yytext yy->__text
 #define yyleng yy->__textlen
-if (!(YY_END)) goto l210;
+if (!(YY_END)) goto l212;
 #undef yytext
 #undef yyleng
-  }  if (!yy_eol(yy)) goto l210;  yyDo(yy, yy_1_invalid_syntax, yy->__begin, yy->__end);
+  }  if (!yy_eol(yy)) goto l212;  yyDo(yy, yy_1_invalid_syntax, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "invalid_syntax", yy->__buf+yy->__pos));
   return 1;
-  l210:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l212:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "invalid_syntax", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_eol(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "eol"));
-  {  int yypos216= yy->__pos, yythunkpos216= yy->__thunkpos;
-  {  int yypos218= yy->__pos, yythunkpos218= yy->__thunkpos;  if (!yymatchChar(yy, '\r')) goto l218;  goto l219;
-  l218:;	  yy->__pos= yypos218; yy->__thunkpos= yythunkpos218;
+  {  int yypos218= yy->__pos, yythunkpos218= yy->__thunkpos;
+  {  int yypos220= yy->__pos, yythunkpos220= yy->__thunkpos;  if (!yymatchChar(yy, '\r')) goto l220;  goto l221;
+  l220:;	  yy->__pos= yypos220; yy->__thunkpos= yythunkpos220;
   }
-  l219:;	  if (!yymatchChar(yy, '\n')) goto l217;  goto l216;
-  l217:;	  yy->__pos= yypos216; yy->__thunkpos= yythunkpos216;  if (!yy_eof(yy)) goto l215;
+  l221:;	  if (!yymatchChar(yy, '\n')) goto l219;  goto l218;
+  l219:;	  yy->__pos= yypos218; yy->__thunkpos= yythunkpos218;  if (!yy_eof(yy)) goto l217;
   }
-  l216:;	
+  l218:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "eol", yy->__buf+yy->__pos));
   return 1;
-  l215:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l217:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "eol", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_line(yycontext *yy)
 {  int yypos0= yy->__pos, yythunkpos0= yy->__thunkpos;
   yyprintf((stderr, "%s\n", "line"));
-  {  int yypos221= yy->__pos, yythunkpos221= yy->__thunkpos;  if (!yy__(yy)) goto l221;  goto l222;
-  l221:;	  yy->__pos= yypos221; yy->__thunkpos= yythunkpos221;
-  }
-  l222:;	
-  {  int yypos223= yy->__pos, yythunkpos223= yy->__thunkpos;  if (!yy_command(yy)) goto l223;
-  {  int yypos225= yy->__pos, yythunkpos225= yy->__thunkpos;  if (!yy__(yy)) goto l225;  goto l226;
-  l225:;	  yy->__pos= yypos225; yy->__thunkpos= yythunkpos225;
-  }
-  l226:;	  goto l224;
+  {  int yypos223= yy->__pos, yythunkpos223= yy->__thunkpos;  if (!yy__(yy)) goto l223;  goto l224;
   l223:;	  yy->__pos= yypos223; yy->__thunkpos= yythunkpos223;
   }
   l224:;	
-  {  int yypos227= yy->__pos, yythunkpos227= yy->__thunkpos;  if (!yy_comment(yy)) goto l227;  goto l228;
+  {  int yypos225= yy->__pos, yythunkpos225= yy->__thunkpos;  if (!yy_command(yy)) goto l225;
+  {  int yypos227= yy->__pos, yythunkpos227= yy->__thunkpos;  if (!yy__(yy)) goto l227;  goto l228;
   l227:;	  yy->__pos= yypos227; yy->__thunkpos= yythunkpos227;
   }
-  l228:;	
+  l228:;	  goto l226;
+  l225:;	  yy->__pos= yypos225; yy->__thunkpos= yythunkpos225;
+  }
+  l226:;	
+  {  int yypos229= yy->__pos, yythunkpos229= yy->__thunkpos;  if (!yy_comment(yy)) goto l229;  goto l230;
+  l229:;	  yy->__pos= yypos229; yy->__thunkpos= yythunkpos229;
+  }
+  l230:;	
   yyprintf((stderr, "  ok   %s @ %s\n", "line", yy->__buf+yy->__pos));
   return 1;
-  l220:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l222:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "line", yy->__buf+yy->__pos));
   return 0;
 }
@@ -2459,20 +2469,20 @@ YY_RULE(int) yy_sol(yycontext *yy)
   yyprintf((stderr, "%s\n", "sol"));  yyDo(yy, yy_1_sol, yy->__begin, yy->__end);
   yyprintf((stderr, "  ok   %s @ %s\n", "sol", yy->__buf+yy->__pos));
   return 1;
-  l229:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
+  l231:;	  yy->__pos= yypos0; yy->__thunkpos= yythunkpos0;
   yyprintf((stderr, "  fail %s @ %s\n", "sol", yy->__buf+yy->__pos));
   return 0;
 }
 YY_RULE(int) yy_file(yycontext *yy)
 {
   yyprintf((stderr, "%s\n", "file"));
-  l231:;	
-  {  int yypos232= yy->__pos, yythunkpos232= yy->__thunkpos;  if (!yy_sol(yy)) goto l232;
-  {  int yypos233= yy->__pos, yythunkpos233= yy->__thunkpos;  if (!yy_line(yy)) goto l234;  if (!yy_eol(yy)) goto l234;  goto l233;
-  l234:;	  yy->__pos= yypos233; yy->__thunkpos= yythunkpos233;  if (!yy_invalid_syntax(yy)) goto l232;
+  l233:;	
+  {  int yypos234= yy->__pos, yythunkpos234= yy->__thunkpos;  if (!yy_sol(yy)) goto l234;
+  {  int yypos235= yy->__pos, yythunkpos235= yy->__thunkpos;  if (!yy_line(yy)) goto l236;  if (!yy_eol(yy)) goto l236;  goto l235;
+  l236:;	  yy->__pos= yypos235; yy->__thunkpos= yythunkpos235;  if (!yy_invalid_syntax(yy)) goto l234;
   }
-  l233:;	  goto l231;
-  l232:;	  yy->__pos= yypos232; yy->__thunkpos= yythunkpos232;
+  l235:;	  goto l233;
+  l234:;	  yy->__pos= yypos234; yy->__thunkpos= yythunkpos234;
   }
   yyprintf((stderr, "  ok   %s @ %s\n", "file", yy->__buf+yy->__pos));
   return 1;
@@ -2537,7 +2547,7 @@ YY_PARSE(yycontext *) YYRELEASE(yycontext *yyctx)
 }
 
 #endif
-#line 445 "parse.peg"
+#line 453 "parse.peg"
 
 
 /* Utility functions for include directive support */

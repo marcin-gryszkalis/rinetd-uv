@@ -2828,11 +2828,9 @@ static void handleClose(ConnectionInfo *cnx, Socket *socket, Socket *other_socke
 
 static LogEventCode checkConnectionAllowedAddr(struct sockaddr_storage const *addr, ServerInfo const *srv)
 {
-    char addressText[NI_MAXHOST];
-    int gni_ret = getnameinfo((struct sockaddr *)addr, sizeof(*addr),
-        addressText, sizeof(addressText), NULL, 0, NI_NUMERICHOST);
-    if (gni_ret != 0) {
-        logError("getnameinfo failed: %s\n", gai_strerror(gni_ret));
+    AddrPatternSubject subj;
+    if (addr_pattern_subject_init(&subj, addr) != 0) {
+        logError("access check: unsupported address family %d\n", (int)addr->ss_family);
         return logDenied;
     }
 
@@ -2844,7 +2842,7 @@ static LogEventCode checkConnectionAllowedAddr(struct sockaddr_storage const *ad
     for (int j = 0; j < globalRulesCount; ++j) {
         if (allRules[j].type == allowRule) {
             good = 0;
-            if (match(addressText, allRules[j].pattern)) {
+            if (addr_pattern_match(&allRules[j].matcher, &subj)) {
                 good = 1;
                 break;
             }
@@ -2856,7 +2854,7 @@ static LogEventCode checkConnectionAllowedAddr(struct sockaddr_storage const *ad
         any of the global deny rules, kick it out. */
     for (int j = 0; j < globalRulesCount; ++j) {
         if (allRules[j].type == denyRule
-            && match(addressText, allRules[j].pattern)) {
+            && addr_pattern_match(&allRules[j].matcher, &subj)) {
             return logDenied;
         }
     }
@@ -2867,7 +2865,7 @@ static LogEventCode checkConnectionAllowedAddr(struct sockaddr_storage const *ad
     for (int j = 0; j < srv->rulesCount; ++j) {
         if (allRules[srv->rulesStart + j].type == allowRule) {
             good = 0;
-            if (match(addressText, allRules[srv->rulesStart + j].pattern)) {
+            if (addr_pattern_match(&allRules[srv->rulesStart + j].matcher, &subj)) {
                 good = 1;
                 break;
             }
@@ -2879,7 +2877,7 @@ static LogEventCode checkConnectionAllowedAddr(struct sockaddr_storage const *ad
         it matches any of the deny rules, kick it out. */
     for (int j = 0; j < srv->rulesCount; ++j) {
         if (allRules[srv->rulesStart + j].type == denyRule
-            && match(addressText, allRules[srv->rulesStart + j].pattern)) {
+            && addr_pattern_match(&allRules[srv->rulesStart + j].matcher, &subj)) {
             return logDenied;
         }
     }

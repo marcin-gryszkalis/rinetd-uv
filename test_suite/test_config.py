@@ -443,39 +443,38 @@ def test_unix_socket_mode(rinetd, tcp_echo_server, tmp_path):
     assert mode == 0o666
 
 
-# === Access Control Wildcard Tests ===
+# === Access Control CIDR Tests ===
+# Wildcard patterns ('*', '?') are no longer supported; their rejection is tested in test_acl.py.
 
-def test_allow_wildcard_star(rinetd, tcp_echo_server):
-    """Test allow rule with * wildcard (matches any characters)."""
+def test_allow_cidr(rinetd, tcp_echo_server):
+    """Test allow rule with a CIDR prefix."""
     rinetd_port = get_free_port()
 
     rules = [
-        "allow 127.0.0.*",  # Should match 127.0.0.1
+        "allow 127.0.0.0/24",  # Should match 127.0.0.1
         f"0.0.0.0 {rinetd_port} {tcp_echo_server.host} {tcp_echo_server.actual_port}"
     ]
 
     rinetd(rules)
     assert wait_for_port(rinetd_port)
 
-    # Should succeed - 127.0.0.1 matches 127.0.0.*
     with socket.create_connection(('127.0.0.1', rinetd_port), timeout=2) as s:
         s.send(b"test")
         assert s.recv(4) == b"test"
 
 
-def test_deny_wildcard_star(rinetd, tcp_echo_server):
-    """Test deny rule with * wildcard."""
+def test_deny_cidr(rinetd, tcp_echo_server):
+    """Test deny rule with a CIDR prefix."""
     rinetd_port = get_free_port()
 
     rules = [
-        "deny 127.*",  # Should match 127.0.0.1
+        "deny 127.0.0.0/8",  # Should match 127.0.0.1
         f"0.0.0.0 {rinetd_port} {tcp_echo_server.host} {tcp_echo_server.actual_port}"
     ]
 
     rinetd(rules)
     assert wait_for_port(rinetd_port)
 
-    # Should fail - 127.0.0.1 matches 127.*
     try:
         with socket.create_connection(('127.0.0.1', rinetd_port), timeout=2) as s:
             s.send(b"test")
@@ -485,30 +484,33 @@ def test_deny_wildcard_star(rinetd, tcp_echo_server):
         pass  # Expected
 
 
-def test_allow_wildcard_question(rinetd, tcp_echo_server):
-    """Test allow rule with ? wildcard (matches single character)."""
+def test_allow_cidr_not_matching(rinetd, tcp_echo_server):
+    """An allow list without a matching prefix denies the client."""
     rinetd_port = get_free_port()
 
     rules = [
-        "allow 127.0.0.?",  # Should match 127.0.0.1 (single digit)
+        "allow 127.0.1.0/24",  # Does not cover 127.0.0.1
         f"0.0.0.0 {rinetd_port} {tcp_echo_server.host} {tcp_echo_server.actual_port}"
     ]
 
     rinetd(rules)
     assert wait_for_port(rinetd_port)
 
-    # Should succeed - 127.0.0.1 matches 127.0.0.?
-    with socket.create_connection(('127.0.0.1', rinetd_port), timeout=2) as s:
-        s.send(b"test")
-        assert s.recv(4) == b"test"
+    try:
+        with socket.create_connection(('127.0.0.1', rinetd_port), timeout=2) as s:
+            s.send(b"test")
+            data = s.recv(4)
+            assert data == b"", "Connection should have been denied"
+    except (ConnectionResetError, ConnectionAbortedError, socket.timeout, OSError):
+        pass  # Expected
 
 
-def test_allow_all_wildcard(rinetd, tcp_echo_server):
-    """Test allow rule with full wildcard (allow all)."""
+def test_allow_all_ipv4(rinetd, tcp_echo_server):
+    """Test allow rule covering every IPv4 address."""
     rinetd_port = get_free_port()
 
     rules = [
-        "allow *",  # Allow everything
+        "allow 0.0.0.0/0",
         f"0.0.0.0 {rinetd_port} {tcp_echo_server.host} {tcp_echo_server.actual_port}"
     ]
 

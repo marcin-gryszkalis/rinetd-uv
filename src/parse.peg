@@ -229,6 +229,13 @@ proto  = '/tcp'                   { yy->tmpProto = IPPROTO_TCP; }
 
 auth-rule  =  auth-key - < pattern >
 {
+    AddrPattern matcher;
+    char err[128];
+    if (addr_pattern_compile(yytext, &matcher, err, sizeof(err)) != 0) {
+        logError("invalid %s pattern '%s' at line %d: %s\n",
+            yy->isAuthAllow ? "allow" : "deny", yytext, yy->currentLine, err);
+        PARSE_ERROR;
+    }
     allRules = (Rule *)
         realloc(allRules, sizeof(Rule) * (allRulesCount + 1));
     if (!allRules)
@@ -237,6 +244,7 @@ auth-rule  =  auth-key - < pattern >
     if (!allRules[allRulesCount].pattern)
         MEMORY_ERROR;
     allRules[allRulesCount].type = yy->isAuthAllow ? allowRule : denyRule;
+    allRules[allRulesCount].matcher = matcher;
     if (seTotal > 0) {
         if (seInfo[seTotal - 1].rulesStart == 0 && seInfo[seTotal - 1].rulesCount == 0) {
             seInfo[seTotal - 1].rulesStart = allRulesCount;
@@ -419,7 +427,7 @@ invalid_syntax  =  < (!eol .)+ > eol
 
 service  =  name
 address  =  ipv4 | ipv6 | hostname
-pattern  =  (hexdigit | '[' | ']' | ':' | '.' | [*?] )+
+pattern  =  (hexdigit | '[' | ']' | ':' | '.' | '/' | [*?] )+ # '*' '?': rejected by addr_pattern_compile() with a CIDR hint
 number   =  digit+
 octal_number  =  '0' [0-7]*
 

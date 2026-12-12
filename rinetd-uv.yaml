@@ -36,8 +36,8 @@ global:
   # Global access control (applied to all rules before per-rule rules)
   access:
     allow:
-      - "10.*"
-      - "192.168.*"
+      - "10.0.0.0/8"
+      - "192.168.0.0/16"
     deny:
       - "192.168.1.100"
 
@@ -64,8 +64,7 @@ rules:
       health_threshold: 3
       recovery_timeout: 30
     access:
-      allow: ["10.*", "192.168.*"]
-      deny: ["*"]
+      allow: ["10.0.0.0/8", "192.168.0.0/16"]
 
   # DNS servers with least-connections algorithm
   - name: dns-lb
@@ -97,5 +96,4 @@ rules:
     bind: "0.0.0.0:2375/tcp"
     connect: "unix:/var/run/docker.sock"
     access:
-      allow: ["10.0.0.*"]
-      deny: ["*"]
+      allow: ["10.0.0.0/24"]

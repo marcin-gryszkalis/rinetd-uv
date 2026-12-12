@@ -617,10 +617,10 @@ rules:
     connect: "127.0.0.1:9999"
     access:
       allow:
-        - "192.168.*"
-        - "10.*"
+        - "192.168.0.0/16"
+        - "10.0.0.0/8"
       deny:
-        - "*"
+        - "10.9.0.0/16"
 """
         success, stdout, stderr = run_rinetd_with_yaml(
             rinetd_path, yaml_content, tmp_path, expect_success=True

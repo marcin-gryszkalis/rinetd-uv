@@ -14,6 +14,8 @@
 #include <sys/types.h>
 #include <uv.h>
 
+#include "match.h"
+
 /* Socket type compatibility */
 #if _WIN32
 #   include <winsock2.h>
@@ -61,8 +63,9 @@ enum _lb_algorithm {
 typedef struct _rule Rule;
 struct _rule
 {
-    char *pattern;
+    char *pattern;          /* Original text, for messages */
     ruleType type;
+    AddrPattern matcher;    /* Compiled at configuration load */
 };
 
 /* Forward declarations */

@@ -230,10 +230,10 @@ Tests for rinetd configuration directives and options.
 |------|-------------|
 | `test_allow_rule` | Global `allow` access control |
 | `test_deny_rule` | Global `deny` access control |
-| `test_allow_wildcard_star` | Wildcard `*` pattern matching (e.g., `127.0.0.*`) |
-| `test_deny_wildcard_star` | Deny with wildcard patterns |
-| `test_allow_wildcard_question` | Single-char `?` wildcard matching |
-| `test_allow_all_wildcard` | Allow all with `*` |
+| `test_allow_cidr` | Allow with a CIDR prefix (`127.0.0.0/24`) |
+| `test_deny_cidr` | Deny with a CIDR prefix |
+| `test_allow_cidr_not_matching` | Allow list without a matching prefix rejects the client |
+| `test_allow_all_ipv4` | Allow every IPv4 client (`0.0.0.0/0`) |
 | `test_logfile` | Log file creation and content |
 | `test_logcommon` | Apache common log format |
 | `test_pidfile` | PID file creation |
@@ -331,6 +331,16 @@ Comprehensive tests for YAML configuration parsing, validation, and error handli
 
 **Marker:** `@pytest.mark.expect_rinetd_errors` (tests expect rinetd to exit with error)
 
+### test_acl.py - Access Control Tests
+
+Allow/deny matching on binary addresses and strict validation of access rules (legacy and YAML formats).
+
+| Test class | Description |
+|------------|-------------|
+| `TestLegacyPatterns` | CIDR allow/deny, IPv4-mapped patterns, invalid patterns and removed wildcards rejected with a CIDR hint |
+| `TestLegacyIPv6` | IPv4 clients of dual-stack `::` listeners matched as IPv4, IPv6 spellings, family separation (`ipv6` marker) |
+| `TestYamlAccess` | Scalar/list `allow`/`deny`, global rules, invalid patterns and invalid YAML structure rejected with a line number |
+
 ### test_lb.py - Load Balancing Feature Tests
 
 Tests for YAML-based load balancing features including many:many forwarding, algorithms, health checking, and affinity.
@@ -398,6 +408,7 @@ test_suite/
 ├── test_transfer.py      # IPv6 and edge case tests
 ├── test_config.py        # Configuration directive tests (legacy format)
 ├── test_yaml.py          # YAML configuration validation tests
+├── test_acl.py           # Access control (allow/deny) tests
 ├── test_lb.py            # Load balancing feature tests (YAML only)
 ├── test_matrix.py        # Comprehensive matrix tests (1:1 architecture)
 ├── test_stress.py        # Randomized stress tests (1:1 architecture)

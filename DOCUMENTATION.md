@@ -406,20 +406,51 @@ rules:
 
 ### Access Rules
 
-Configuration files can contain allow and deny rules to control which clients can connect. Patterns can contain the characters: `0`-`9`, `.` (period), `?`, and `*`. The `?` wildcard matches any one character. The `*` wildcard matches any number of characters, including zero.
+Configuration files can contain allow and deny rules to control which clients can connect. Patterns are compiled when the configuration is loaded and matched against the client's IP address. An invalid pattern is a configuration error: **rinetd-uv** refuses to start (or exits on reload) instead of running with a rule that can never match.
 
-**Important:** Host names are **NOT** permitted in allow and deny rules. The performance cost of looking up IP addresses to find their corresponding names is prohibitive. Since **rinetd-uv** is a single process server, all other connections would be forced to pause during the address lookup.
+**Important:** Host names are **NOT** permitted in allow and deny rules.
+
+#### Pattern Syntax
+
+A pattern is a single IP address or a CIDR prefix:
+
+| Pattern | Matches |
+|---------|---------|
+| `192.168.1.100`, `2001:db8::1`, `[2001:db8::1]` | exactly this address; any valid IPv6 spelling works (`0:0:0:0:0:0:0:1` is `::1`, hex digits in either case) |
+| `10.0.0.0/8`, `2001:db8::/32` | every address in the prefix |
+| `0.0.0.0/0`, `::/0` | every IPv4 client, every IPv6 client |
+
+An IPv4 pattern never matches an IPv6 client and vice versa; to cover both families, list one prefix of each.
+
+The following are rejected when the configuration is loaded:
+
+- host names, zone/scope identifiers (`fe80::1%eth0`), invalid addresses (`1.2.3`, `010.0.0.1`) and invalid prefix lengths (`10.0.0.0/33`)
+- a prefix whose address has host bits set (`10.1.2.3/8`): it is most likely a typo, and quietly widening it to `10.0.0.0/8` would grant far more than written
+- wildcards (`*`, `?`), see below
+
+**Wildcards are no longer supported.** Versions before 3.0 accepted `*` and `?` and matched them against the address as text. Such patterns were easy to misread (`192.168.2.1?` never matched `192.168.2.1`, `1*.2.*` matched `192.168.2.1`), did not work for IPv4 clients of IPv6 listeners or for IPv6 addresses written differently, and have no equivalent in other access-control tools. A configuration that still uses them does not load; the error message gives the CIDR equivalent where there is one:
+
+| Old pattern | Replacement |
+|-------------|-------------|
+| `*` | `0.0.0.0/0` and `::/0` (in a whitelist usually not needed at all, see below) |
+| `10.*` | `10.0.0.0/8` |
+| `192.168.*`, `192.168.*.*` | `192.168.0.0/16` |
+| `192.168.2.*` | `192.168.2.0/24` |
+| `fe80:*` | `fe80::/16` (or the link-local prefix `fe80::/10`) |
+| `192.168.2.1?` | `192.168.2.10`-`19` is not a single prefix: `192.168.2.10/31`, `192.168.2.12/30`, `192.168.2.16/30` |
+
+**IPv4 clients of IPv6 listeners.** A listener bound to `::` normally also accepts IPv4 connections (dual-stack), and the system reports such clients as IPv4-mapped addresses (`::ffff:192.0.2.1`). They are matched as the IPv4 client they are, so `deny 192.0.2.0/24` applies on a `::` listener too, while IPv6 patterns such as `::/0` do not cover them. A pattern written as an IPv4-mapped address (`::ffff:192.0.2.1`, `::ffff:192.0.2.0/120`) is the same as its IPv4 form.
 
 #### Legacy Format
 
-In the legacy format, allow and deny rules can be **global** or **per-rule** depending on their position in the configuration file.
+In the legacy configuration format, allow and deny rules can be **global** or **per-rule** depending on their position in the configuration file.
 
 **Global rules** appear before the first forwarding rule:
 
 ```
 # Global access control (before any forwarding rules)
-allow 192.168.2.*
-deny 192.168.2.1?
+allow 192.168.2.0/24
+deny 192.168.2.10
 
 # Forwarding rules follow
 0.0.0.0 80/tcp 192.168.1.10 8080/tcp
@@ -432,12 +463,13 @@ deny 192.168.2.1?
 
 ```
 0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.*
+allow 10.0.0.0/24
 deny 10.0.0.100
 ```
 
 - Per-rule allow/deny rules apply only to the preceding forwarding rule.
 - The same logic applies: if allow rules exist for a rule, connections must match at least one.
+- Allow and deny lists are checked independently: a client is rejected if it matches any deny rule, even if it also matches an allow rule. A whitelist therefore needs only allow rules; adding a catch-all `deny 0.0.0.0/0` would reject every IPv4 client, including the allowed ones.
 
 #### YAML Format
 
@@ -449,8 +481,8 @@ In YAML, access control can be **global** (under `global.access`) or **per-rule*
 global:
   access:
     allow:
-      - "192.168.*"
-      - "10.0.0.*"
+      - "192.168.0.0/16"
+      - "10.0.0.0/24"
     deny:
       - "192.168.1.100"
 ```
@@ -464,14 +496,24 @@ rules:
     connect: "192.168.1.10:8080/tcp"
     access:
       allow:
-        - "192.168.*"
-        - "10.0.0.*"
+        - "192.168.0.0/16"
+        - "10.0.0.0/24"
+        - "2001:db8::/32"
       deny:
         - "192.168.1.100"
-        - "*"
 ```
 
 Rules are evaluated in order: global allow rules first, then global deny, then per-rule allow, then per-rule deny. The semantics are identical to the legacy format.
+
+`allow` and `deny` take a list or a single pattern (`deny: "192.168.1.100"`). Because a mistake in this part of the configuration could silently remove a restriction, the YAML structure is validated strictly; each of the following is a configuration error reported with its line number:
+
+- an unknown key inside `access` (only `allow` and `deny` are valid)
+- `access`, `load_balancing` or `status` given as anything other than a mapping (an empty value is allowed)
+- any unknown key whose value is a mapping or a list (for example a misspelled `acess:` block)
+- a list or mapping where a single value is expected, and vice versa
+- YAML aliases (`*name`)
+
+Unknown keys with a single value (for example `future_option: 5`) only produce a warning.
 
 ### Global Options
 
@@ -882,7 +924,7 @@ include /etc/rinetd-uv.d/*.conf
 logfile /var/log/rinetd-uv.log
 pidfile /var/run/rinetd-uv.pid
 
-allow 10.0.0.*
+allow 10.0.0.0/24
 deny 192.168.1.100
 
 include conf.d/web-servers.conf
@@ -940,10 +982,11 @@ statusformat json         # json or text (default: json)
 statsloginterval 60       # Log summary interval, 0 to disable (default: 60)
 
 # Global access control (before any forwarding rules)
-allow 192.168.2.*
-deny 192.168.2.1?
-allow fe80:*
-deny 2001:618:*:e43f
+# Patterns: exact address or CIDR prefix (no wildcards)
+allow 192.168.2.0/24
+deny 192.168.2.16/28
+allow fe80::/10
+deny 2001:db8:bad::/48
 
 # Include other configuration files
 include /etc/rinetd-uv.d/*.conf
@@ -966,7 +1009,7 @@ unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
 
 # Per-rule access control (applies to preceding forwarding rule)
 0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.*
+allow 10.0.0.0/24
 
 ```
 
@@ -1011,8 +1054,8 @@ global:
   # Global access control (applied to all rules before per-rule rules)
   access:
     allow:
-      - "10.*"
-      - "192.168.*"
+      - "10.0.0.0/8"
+      - "192.168.0.0/16"
     deny:
       - "192.168.1.100"
 
@@ -1039,8 +1082,7 @@ rules:
       health_threshold: 3
       recovery_timeout: 30
     access:
-      allow: ["10.*", "192.168.*"]
-      deny: ["*"]
+      allow: ["10.0.0.0/8", "192.168.0.0/16"]
 
   # DNS servers with least-connections algorithm
   - name: dns-lb
@@ -1072,8 +1114,7 @@ rules:
     bind: "0.0.0.0:2375/tcp"
     connect: "unix:/var/run/docker.sock"
     access:
-      allow: ["10.0.0.*"]
-      deny: ["*"]
+      allow: ["10.0.0.0/24"]
 ```
 
 ## REINITIALIZING RINETD-UV
@@ -1110,6 +1151,7 @@ Two rules with the same effective source ip/port and different destination ip/po
 
 - logging format and behavior changed slightly: date is in the iso8601 format (yyyy-mm-ddThh:mm:ss+tz:tz), for every connection 2 lines are logged - one with 'open' result and one with 'done-' result (this entry contains valid values for transferred data sizes)
 - `pidlogfile` option was renamed to `pidfile`
+- since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the `*` and `?` wildcards of the original **rinetd** are rejected at startup (see [Pattern Syntax](#pattern-syntax) for replacements)
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.
 
 ## PERFORMANCE NOTES

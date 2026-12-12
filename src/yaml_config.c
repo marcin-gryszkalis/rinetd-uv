@@ -8,6 +8,7 @@
 #   include <config.h>
 #endif
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,10 +65,28 @@ typedef struct {
     /* Access control context */
     ruleType current_rule_type;
 
+    /* Position and kind of the event being processed, for messages */
+    size_t line;
+    int value_is_null;
+
     /* Error tracking */
     int error;
     char error_msg[256];
 } ParserContext;
+
+#if defined(__GNUC__)
+__attribute__((format(printf, 2, 3)))
+#endif
+static void yaml_fail(ParserContext *ctx, char const *fmt, ...)
+{
+    char msg[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    logError("YAML config error at line %zu: %s\n", ctx->line, msg);
+    ctx->error = 1;
+}
 
 /* Helper: duplicate string with length limit */
 static char *safe_strdup(const char *s, size_t max_len)
@@ -767,6 +786,103 @@ static int finalize_rule(ParserContext *ctx)
     return 0;
 }
 
+static void clear_key(ParserContext *ctx)
+{
+    free(ctx->current_key);
+    ctx->current_key = NULL;
+}
+
+static void set_key(ParserContext *ctx, const char *value, ParserState next)
+{
+    free(ctx->current_key);
+    ctx->current_key = safe_strdup(value, 64);
+    if (!ctx->current_key) {
+        yaml_fail(ctx, "out of memory");
+        return;
+    }
+    ctx->state = next;
+}
+
+static int key_is(const ParserContext *ctx, const char *name)
+{
+    return ctx->current_key && strcmp(ctx->current_key, name) == 0;
+}
+
+static int is_null_scalar(const yaml_event_t *event)
+{
+    if (event->data.scalar.style != YAML_PLAIN_SCALAR_STYLE)
+        return 0;
+    const char *v = (const char *)event->data.scalar.value;
+    return v[0] == '\0' || strcmp(v, "~") == 0 || strcmp(v, "null") == 0 || strcmp(v, "Null") == 0
+        || strcmp(v, "NULL") == 0;
+}
+
+/* Only 'allow' and 'deny' are valid inside an access block; a misspelt key
+   must not be ignored, or the restriction it carries would silently vanish. */
+static int select_access_type(ParserContext *ctx, int global)
+{
+    if (key_is(ctx, "allow")) {
+        ctx->current_rule_type = allowRule;
+        return 0;
+    }
+    if (key_is(ctx, "deny")) {
+        ctx->current_rule_type = denyRule;
+        return 0;
+    }
+    yaml_fail(ctx, "unknown key '%s' in %saccess (expected 'allow' or 'deny')",
+              ctx->current_key ? ctx->current_key : "", global ? "global." : "");
+    return -1;
+}
+
+/* Compile and store one allow/deny pattern. Per-rule patterns go straight to
+   allRules (a rule's entries must stay contiguous there); global ones are kept
+   aside and prepended after the whole file has been parsed. */
+static void add_access_pattern(ParserContext *ctx, const char *value, int global)
+{
+    Rule r = { .type = ctx->current_rule_type };
+    char err[128];
+    if (addr_pattern_compile(value, &r.matcher, err, sizeof(err)) != 0) {
+        yaml_fail(ctx, "invalid %s pattern '%s': %s",
+                  ctx->current_rule_type == allowRule ? "allow" : "deny", value, err);
+        return;
+    }
+    r.pattern = strdup(value);
+    if (!r.pattern) {
+        yaml_fail(ctx, "out of memory for access rule pattern");
+        return;
+    }
+
+    if (global) {
+        YamlConfig *config = ctx->config;
+        if (config->global_rules_count >= config->global_rules_capacity) {
+            int new_cap = config->global_rules_capacity ? config->global_rules_capacity * 2 : 8;
+            Rule *tmp = realloc(config->global_rules, new_cap * sizeof(Rule));
+            if (!tmp) {
+                free(r.pattern);
+                yaml_fail(ctx, "out of memory for global access rules");
+                return;
+            }
+            config->global_rules = tmp;
+            config->global_rules_capacity = new_cap;
+        }
+        config->global_rules[config->global_rules_count++] = r;
+        return;
+    }
+
+    Rule *tmp = realloc(allRules, (allRulesCount + 1) * sizeof(Rule));
+    if (!tmp) {
+        free(r.pattern);
+        yaml_fail(ctx, "out of memory for access rules");
+        return;
+    }
+    allRules = tmp;
+    allRules[allRulesCount] = r;
+    if (ctx->current_rule->rulesCount == 0)
+        ctx->current_rule->rulesStart = allRulesCount;
+    ctx->current_rule->rulesCount++;
+    allRulesCount++;
+}
+
 /* Process a scalar value based on current state */
 static void process_scalar(ParserContext *ctx, const char *value)
 {
@@ -863,11 +979,12 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 } else {
                     ctx->config->stats_log_interval = val;
                 }
-            } else if (strcmp(ctx->current_key, "status") == 0) {
-                /* status is a mapping, not a scalar - handled in MAPPING_START */
-                logWarning("'status' should be a mapping block, not a scalar value\n");
+            } else if (strcmp(ctx->current_key, "status") == 0 || strcmp(ctx->current_key, "access") == 0) {
+                /* An empty block is harmless; any other scalar means the intended settings would be lost */
+                if (!ctx->value_is_null)
+                    yaml_fail(ctx, "'global.%s' must be a mapping", ctx->current_key);
             } else {
-                logWarning("Unknown global option: %s\n", ctx->current_key);
+                logWarning("Unknown global option at line %zu: %s\n", ctx->line, ctx->current_key);
             }
 
             free(ctx->current_key);
@@ -904,7 +1021,7 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 else
                     logWarning("Unknown status format: %s (using json)\n", value);
             } else {
-                logWarning("Unknown status option: %s\n", ctx->current_key);
+                logWarning("Unknown status option at line %zu: %s\n", ctx->line, ctx->current_key);
             }
 
             free(ctx->current_key);
@@ -951,8 +1068,11 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 /* Single connect destination as scalar: connect: "host:port/proto" */
                 if (add_backend_from_dest(ctx, value) != 0 || add_backend_to_rule(ctx) != 0)
                     ctx->error = 1;
+            } else if (strcmp(ctx->current_key, "access") == 0 || strcmp(ctx->current_key, "load_balancing") == 0) {
+                if (!ctx->value_is_null)
+                    yaml_fail(ctx, "'%s' must be a mapping", ctx->current_key);
             } else {
-                logWarning("Unknown rule option: %s\n", ctx->current_key);
+                logWarning("Unknown rule option at line %zu: %s\n", ctx->line, ctx->current_key);
             }
 
             free(ctx->current_key);
@@ -1018,7 +1138,7 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 if (getAddrInfoWithProto((char *)value, NULL, protocol, &ai) == 0)
                     ctx->current_backend->sourceAddrInfo = ai;
             } else {
-                logWarning("Unknown backend option: %s\n", ctx->current_key);
+                logWarning("Unknown backend option at line %zu: %s\n", ctx->line, ctx->current_key);
             }
 
             free(ctx->current_key);
@@ -1072,7 +1192,7 @@ static void process_scalar(ParserContext *ctx, const char *value)
                     ctx->current_rule->affinity_max_entries = val;
                 }
             } else {
-                logWarning("Unknown load_balancing option: %s\n", ctx->current_key);
+                logWarning("Unknown load_balancing option at line %zu: %s\n", ctx->line, ctx->current_key);
             }
 
             free(ctx->current_key);
@@ -1082,57 +1202,83 @@ static void process_scalar(ParserContext *ctx, const char *value)
         }
 
         case STATE_ACCESS_LIST:
-            /* Add allow/deny pattern to global rules array */
-            if (ctx->current_rule && value) {
-                /* We need to add to global allRules array */
-                extern Rule *allRules;
-                extern int allRulesCount;
-
-                Rule *tmp_rules = realloc(allRules, (allRulesCount + 1) * sizeof(Rule));
-                if (!tmp_rules) {
-                    logError("out of memory for access rules\n");
-                    ctx->error = 1;
-                    break;
-                }
-                allRules = tmp_rules;
-                allRules[allRulesCount].pattern = safe_strdup(value, 256);
-                if (!allRules[allRulesCount].pattern) {
-                    logError("out of memory for access rule pattern\n");
-                    ctx->error = 1;
-                    break;
-                }
-                allRules[allRulesCount].type = ctx->current_rule_type;
-                if (ctx->current_rule->rulesCount == 0)
-                    ctx->current_rule->rulesStart = allRulesCount;
-                ctx->current_rule->rulesCount++;
-                allRulesCount++;
-            }
+            add_access_pattern(ctx, value, 0);
             break;
 
         case STATE_GLOBAL_ACCESS_LIST:
-            /* Add allow/deny pattern to config's global rules array */
-            if (value) {
-                YamlConfig *config = ctx->config;
-                if (config->global_rules_count >= config->global_rules_capacity) {
-                    int new_cap = config->global_rules_capacity ? config->global_rules_capacity * 2 : 8;
-                    Rule *tmp = realloc(config->global_rules, new_cap * sizeof(Rule));
-                    if (!tmp) {
-                        ctx->error = 1;
-                        snprintf(ctx->error_msg, sizeof(ctx->error_msg), "Out of memory for global access rules");
-                        break;
-                    }
-                    config->global_rules = tmp;
-                    config->global_rules_capacity = new_cap;
-                }
-                config->global_rules[config->global_rules_count].pattern = safe_strdup(value, 256);
-                config->global_rules[config->global_rules_count].type = ctx->current_rule_type;
-                config->global_rules_count++;
-            }
+            add_access_pattern(ctx, value, 1);
             break;
+
+        case STATE_ACCESS_KEY:
+        case STATE_GLOBAL_ACCESS_KEY: {
+            /* Single pattern given as a scalar instead of a list; null is an empty list */
+            int global = ctx->state == STATE_GLOBAL_ACCESS_KEY;
+            if (select_access_type(ctx, global) == 0 && !ctx->value_is_null)
+                add_access_pattern(ctx, value, global);
+            clear_key(ctx);
+            ctx->state = global ? STATE_GLOBAL_ACCESS : STATE_ACCESS;
+            break;
+        }
 
         default:
             break;
     }
+}
+
+static const char *state_name(ParserState state)
+{
+    switch (state) {
+        case STATE_INITIAL:             return "document";
+        case STATE_ROOT:                return "top level";
+        case STATE_GLOBAL:
+        case STATE_GLOBAL_KEY:          return "global";
+        case STATE_STATUS:
+        case STATE_STATUS_KEY:          return "global.status";
+        case STATE_RULES:               return "rules list";
+        case STATE_RULE:
+        case STATE_RULE_KEY:            return "rule";
+        case STATE_BACKENDS:            return "connect list";
+        case STATE_BACKEND:
+        case STATE_BACKEND_KEY:         return "connect entry";
+        case STATE_BIND_LIST:           return "bind list";
+        case STATE_LOAD_BALANCING:
+        case STATE_LB_KEY:              return "load_balancing";
+        case STATE_ACCESS:
+        case STATE_ACCESS_KEY:
+        case STATE_ACCESS_LIST:         return "access";
+        case STATE_GLOBAL_ACCESS:
+        case STATE_GLOBAL_ACCESS_KEY:
+        case STATE_GLOBAL_ACCESS_LIST:  return "global.access";
+    }
+    return "configuration";
+}
+
+static const char *event_name(yaml_event_type_t type)
+{
+    switch (type) {
+        case YAML_MAPPING_START_EVENT:  return "mapping";
+        case YAML_MAPPING_END_EVENT:    return "end of mapping";
+        case YAML_SEQUENCE_START_EVENT: return "list";
+        case YAML_SEQUENCE_END_EVENT:   return "end of list";
+        case YAML_SCALAR_EVENT:         return "scalar value";
+        default:                        return "element";
+    }
+}
+
+/* The parser is a flat state machine without a node stack, so it cannot skip
+   a subtree it does not understand: every event it does not expect would be
+   misread in the wrong state (which used to drop access rules and whole rule
+   lists silently). Any such event therefore aborts loading. */
+static int unexpected_event(ParserContext *ctx, const yaml_event_t *event)
+{
+    if (event->type == YAML_ALIAS_EVENT)
+        yaml_fail(ctx, "YAML aliases are not supported");
+    else if (ctx->current_key)
+        yaml_fail(ctx, "unexpected %s for key '%s' in %s", event_name(event->type), ctx->current_key,
+                  state_name(ctx->state));
+    else
+        yaml_fail(ctx, "unexpected %s in %s", event_name(event->type), state_name(ctx->state));
+    return -1;
 }
 
 /* Process YAML events */
@@ -1141,48 +1287,43 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
     if (ctx->error)
         return -1;
 
+    ctx->line = event->start_mark.line + 1;
+
     switch (event->type) {
         case YAML_STREAM_START_EVENT:
         case YAML_DOCUMENT_START_EVENT:
             ctx->state = STATE_INITIAL;
-            break;
+            return 0;
 
         case YAML_STREAM_END_EVENT:
         case YAML_DOCUMENT_END_EVENT:
             /* Finalize any pending rule */
             if (ctx->current_rule && finalize_rule(ctx) != 0)
                 ctx->error = 1;
-            break;
+            return 0;
 
         case YAML_MAPPING_START_EVENT:
             switch (ctx->state) {
                 case STATE_INITIAL:
                     ctx->state = STATE_ROOT;
-                    break;
+                    return 0;
                 case STATE_ROOT:
-                    if (ctx->current_key) {
-                        if (strcmp(ctx->current_key, "global") == 0) {
-                            ctx->state = STATE_GLOBAL;
-                        } else {
-                            logWarning("Unknown root key: %s\n", ctx->current_key);
-                        }
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
+                    if (key_is(ctx, "global")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_GLOBAL;
+                        return 0;
                     }
                     break;
                 case STATE_GLOBAL_KEY:
-                    /* Entering a nested mapping under global (e.g., status:, access:) */
-                    if (ctx->current_key) {
-                        if (strcmp(ctx->current_key, "status") == 0) {
-                            ctx->state = STATE_STATUS;
-                        } else if (strcmp(ctx->current_key, "access") == 0) {
-                            ctx->state = STATE_GLOBAL_ACCESS;
-                        } else {
-                            logWarning("Unknown global mapping: %s\n", ctx->current_key);
-                            ctx->state = STATE_GLOBAL;
-                        }
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
+                    if (key_is(ctx, "status")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_STATUS;
+                        return 0;
+                    }
+                    if (key_is(ctx, "access")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_GLOBAL_ACCESS;
+                        return 0;
                     }
                     break;
                 case STATE_RULES:
@@ -1191,222 +1332,216 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
                     if (!ctx->current_rule) {
                         logError("out of memory allocating rule\n");
                         ctx->error = 1;
-                        break;
+                        return -1;
                     }
                     lb_rule_init(ctx->current_rule);
                     ctx->state = STATE_RULE;
-                    break;
+                    return 0;
                 case STATE_BACKENDS:
                     /* New backend */
                     if (ctx->current_backend && add_backend_to_rule(ctx) != 0) {
                         ctx->error = 1;
-                        break;
+                        return -1;
                     }
                     ctx->current_backend = calloc(1, sizeof(BackendInfo));
                     if (!ctx->current_backend) {
                         logError("out of memory allocating backend\n");
                         ctx->error = 1;
-                        break;
+                        return -1;
                     }
                     lb_backend_init(ctx->current_backend);
                     ctx->state = STATE_BACKEND;
-                    break;
+                    return 0;
                 case STATE_RULE_KEY:
-                    if (ctx->current_key) {
-                        if (strcmp(ctx->current_key, "load_balancing") == 0) {
-                            ctx->state = STATE_LOAD_BALANCING;
-                        } else if (strcmp(ctx->current_key, "access") == 0) {
-                            ctx->state = STATE_ACCESS;
-                        }
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
+                    if (key_is(ctx, "load_balancing")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_LOAD_BALANCING;
+                        return 0;
+                    }
+                    if (key_is(ctx, "access")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_ACCESS;
+                        return 0;
                     }
                     break;
                 default:
                     break;
             }
-            break;
+            return unexpected_event(ctx, event);
 
         case YAML_MAPPING_END_EVENT:
             switch (ctx->state) {
                 case STATE_GLOBAL:
                     ctx->state = STATE_ROOT;
-                    break;
+                    return 0;
                 case STATE_STATUS:
                     ctx->state = STATE_GLOBAL;
-                    break;
+                    return 0;
                 case STATE_RULE:
                     if (finalize_rule(ctx) != 0)
                         ctx->error = 1;
                     ctx->state = STATE_RULES;
-                    break;
+                    return 0;
                 case STATE_BACKEND:
                     if (add_backend_to_rule(ctx) != 0)
                         ctx->error = 1;
                     ctx->state = STATE_BACKENDS;
-                    break;
+                    return 0;
                 case STATE_LOAD_BALANCING:
-                    ctx->state = STATE_RULE;
-                    break;
                 case STATE_ACCESS:
                     ctx->state = STATE_RULE;
-                    break;
+                    return 0;
                 case STATE_GLOBAL_ACCESS:
                     ctx->state = STATE_GLOBAL;
-                    break;
+                    return 0;
                 case STATE_ROOT:
+                    if (ctx->current_key)
+                        break;
                     ctx->state = STATE_INITIAL;
-                    break;
+                    return 0;
                 default:
                     break;
             }
-            break;
+            return unexpected_event(ctx, event);
 
         case YAML_SEQUENCE_START_EVENT:
             switch (ctx->state) {
                 case STATE_ROOT:
-                    if (ctx->current_key && strcmp(ctx->current_key, "rules") == 0) {
+                    if (key_is(ctx, "rules")) {
+                        clear_key(ctx);
                         ctx->state = STATE_RULES;
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
+                        return 0;
                     }
                     break;
                 case STATE_RULE_KEY:
-                    if (ctx->current_key) {
-                        if (strcmp(ctx->current_key, "bind") == 0) {
-                            ctx->state = STATE_BIND_LIST;
-                        } else if (strcmp(ctx->current_key, "connect") == 0) {
-                            ctx->state = STATE_BACKENDS;
-                        }
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
+                    if (key_is(ctx, "bind")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_BIND_LIST;
+                        return 0;
+                    }
+                    if (key_is(ctx, "connect")) {
+                        clear_key(ctx);
+                        ctx->state = STATE_BACKENDS;
+                        return 0;
                     }
                     break;
                 case STATE_ACCESS_KEY:
-                    if (ctx->current_key) {
-                        if (strcmp(ctx->current_key, "allow") == 0) {
-                            ctx->current_rule_type = allowRule;
-                            ctx->state = STATE_ACCESS_LIST;
-                        } else if (strcmp(ctx->current_key, "deny") == 0) {
-                            ctx->current_rule_type = denyRule;
-                            ctx->state = STATE_ACCESS_LIST;
-                        }
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
-                    }
-                    break;
-                case STATE_GLOBAL_ACCESS_KEY:
-                    if (ctx->current_key) {
-                        if (strcmp(ctx->current_key, "allow") == 0) {
-                            ctx->current_rule_type = allowRule;
-                            ctx->state = STATE_GLOBAL_ACCESS_LIST;
-                        } else if (strcmp(ctx->current_key, "deny") == 0) {
-                            ctx->current_rule_type = denyRule;
-                            ctx->state = STATE_GLOBAL_ACCESS_LIST;
-                        }
-                        free(ctx->current_key);
-                        ctx->current_key = NULL;
-                    }
-                    break;
+                case STATE_GLOBAL_ACCESS_KEY: {
+                    int global = ctx->state == STATE_GLOBAL_ACCESS_KEY;
+                    if (select_access_type(ctx, global) != 0)
+                        return -1;
+                    clear_key(ctx);
+                    ctx->state = global ? STATE_GLOBAL_ACCESS_LIST : STATE_ACCESS_LIST;
+                    return 0;
+                }
                 default:
                     break;
             }
-            break;
+            return unexpected_event(ctx, event);
 
         case YAML_SEQUENCE_END_EVENT:
             switch (ctx->state) {
                 case STATE_RULES:
                     ctx->state = STATE_ROOT;
-                    break;
+                    return 0;
                 case STATE_BIND_LIST:
                     ctx->state = STATE_RULE;
-                    break;
+                    return 0;
                 case STATE_BACKENDS:
                     if (ctx->current_backend && add_backend_to_rule(ctx) != 0)
                         ctx->error = 1;
                     ctx->state = STATE_RULE;
-                    break;
+                    return 0;
                 case STATE_ACCESS_LIST:
                     ctx->state = STATE_ACCESS;
-                    break;
+                    return 0;
                 case STATE_GLOBAL_ACCESS_LIST:
                     ctx->state = STATE_GLOBAL_ACCESS;
-                    break;
+                    return 0;
                 default:
                     break;
             }
-            break;
+            return unexpected_event(ctx, event);
 
         case YAML_SCALAR_EVENT: {
             const char *value = (const char *)event->data.scalar.value;
+            ctx->value_is_null = is_null_scalar(event);
 
             switch (ctx->state) {
                 case STATE_ROOT:
-                    ctx->current_key = safe_strdup(value, 64);
-                    break;
+                    if (!ctx->current_key) {
+                        set_key(ctx, value, STATE_ROOT);
+                        return 0;
+                    }
+                    /* Scalar value of a top-level key */
+                    if (key_is(ctx, "global") || key_is(ctx, "rules"))
+                        break;
+                    logWarning("Unknown root key at line %zu: %s\n", ctx->line, ctx->current_key);
+                    clear_key(ctx);
+                    return 0;
                 case STATE_GLOBAL:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_GLOBAL_KEY;
-                    break;
-                case STATE_GLOBAL_KEY:
-                    process_scalar(ctx, value);
-                    break;
+                    set_key(ctx, value, STATE_GLOBAL_KEY);
+                    return 0;
                 case STATE_STATUS:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_STATUS_KEY;
-                    break;
-                case STATE_STATUS_KEY:
-                    process_scalar(ctx, value);
-                    break;
+                    set_key(ctx, value, STATE_STATUS_KEY);
+                    return 0;
                 case STATE_RULE:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_RULE_KEY;
-                    break;
-                case STATE_RULE_KEY:
-                    process_scalar(ctx, value);
-                    break;
-                case STATE_BIND_LIST:
-                    process_scalar(ctx, value);
-                    break;
+                    set_key(ctx, value, STATE_RULE_KEY);
+                    return 0;
                 case STATE_BACKEND:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_BACKEND_KEY;
-                    break;
-                case STATE_BACKEND_KEY:
-                    process_scalar(ctx, value);
-                    break;
+                    set_key(ctx, value, STATE_BACKEND_KEY);
+                    return 0;
                 case STATE_LOAD_BALANCING:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_LB_KEY;
-                    break;
-                case STATE_LB_KEY:
-                    process_scalar(ctx, value);
-                    break;
+                    set_key(ctx, value, STATE_LB_KEY);
+                    return 0;
                 case STATE_ACCESS:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_ACCESS_KEY;
-                    break;
-                case STATE_ACCESS_LIST:
-                    process_scalar(ctx, value);
-                    break;
+                    set_key(ctx, value, STATE_ACCESS_KEY);
+                    return 0;
                 case STATE_GLOBAL_ACCESS:
-                    ctx->current_key = safe_strdup(value, 64);
-                    ctx->state = STATE_GLOBAL_ACCESS_KEY;
-                    break;
+                    set_key(ctx, value, STATE_GLOBAL_ACCESS_KEY);
+                    return 0;
+                case STATE_GLOBAL_KEY:
+                case STATE_STATUS_KEY:
+                case STATE_RULE_KEY:
+                case STATE_BIND_LIST:
+                case STATE_BACKEND_KEY:
+                case STATE_LB_KEY:
+                case STATE_ACCESS_KEY:
+                case STATE_ACCESS_LIST:
+                case STATE_GLOBAL_ACCESS_KEY:
                 case STATE_GLOBAL_ACCESS_LIST:
                     process_scalar(ctx, value);
-                    break;
+                    return ctx->error ? -1 : 0;
                 default:
                     break;
             }
-            break;
+            return unexpected_event(ctx, event);
         }
 
-        default:
-            break;
-    }
+        case YAML_ALIAS_EVENT:
+            return unexpected_event(ctx, event);
 
-    return 0;
+        default:
+            return 0;
+    }
+}
+
+static void free_rule_listeners(RuleInfo *rule)
+{
+    for (int j = 0; j < rule->listener_count; j++) {
+        ServerInfo *srv = rule->listeners[j];
+        free(srv->fromHost);
+        free(srv->toHost);
+        free(srv->fromUnixPath);
+        free(srv->toUnixPath);
+        if (srv->fromAddrInfo) freeaddrinfo(srv->fromAddrInfo);
+        if (srv->toAddrInfo) freeaddrinfo(srv->toAddrInfo);
+        if (srv->sourceAddrInfo) freeaddrinfo(srv->sourceAddrInfo);
+        free(srv);
+    }
+    free(rule->listeners);
+    rule->listeners = NULL;
+    rule->listener_count = 0;
 }
 
 int yaml_config_is_yaml_file(const char *filename)
@@ -1506,6 +1641,8 @@ YamlConfig *yaml_config_parse(const char *filename)
             free(ctx.current_backend);
         }
         if (ctx.current_rule) {
+            /* lb_rule_cleanup() leaves listeners to their owner; this rule never got one */
+            free_rule_listeners(ctx.current_rule);
             lb_rule_cleanup(ctx.current_rule);
             free(ctx.current_rule);
         }
@@ -1627,10 +1764,8 @@ YamlConfig *yaml_config_parse(const char *filename)
             memmove(&allRules[n], &allRules[0], allRulesCount * sizeof(Rule));
 
         /* Copy global rules to the front */
-        for (int i = 0; i < n; i++) {
-            allRules[i].pattern = config->global_rules[i].pattern;
-            allRules[i].type = config->global_rules[i].type;
-        }
+        for (int i = 0; i < n; i++)
+            allRules[i] = config->global_rules[i];
 
         /* Adjust rulesStart on all parsed rules */
         for (int i = 0; i < config->rule_count; i++)
@@ -1663,19 +1798,7 @@ void yaml_config_free(YamlConfig *config)
     for (int i = 0; i < config->rule_count; i++) {
         RuleInfo *rule = &config->rules[i];
 
-        /* Free listeners */
-        for (int j = 0; j < rule->listener_count; j++) {
-            ServerInfo *srv = rule->listeners[j];
-            free(srv->fromHost);
-            free(srv->toHost);
-            free(srv->fromUnixPath);
-            free(srv->toUnixPath);
-            if (srv->fromAddrInfo) freeaddrinfo(srv->fromAddrInfo);
-            if (srv->toAddrInfo) freeaddrinfo(srv->toAddrInfo);
-            if (srv->sourceAddrInfo) freeaddrinfo(srv->sourceAddrInfo);
-            free(srv);
-        }
-        free(rule->listeners);
+        free_rule_listeners(rule);
 
         /* Free backends */
         for (int j = 0; j < rule->backend_count; j++)

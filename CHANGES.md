@@ -1,3 +1,29 @@
+## Version 3.0.0 (unreleased)
+
+**Strict access control (SAST-2026-12: H2, H4, M2)**
+
+ * **INCOMPATIBILITY** allow/deny patterns are an exact IPv4/IPv6 address or a CIDR prefix
+   (`10.0.0.0/8`, `2001:db8::/32`); the `*` and `?` wildcards are no longer supported
+   - a configuration that still uses them does not start; the error message gives the CIDR
+     equivalent where there is one (`192.168.2.*` -> `192.168.2.0/24`, `*` -> `0.0.0.0/0` and `::/0`)
+   - wildcards were matched as text and easy to misread: `10.0.0.1?` never matched `10.0.0.1`
+     (and read past the end of the address, so the result depended on the previous client),
+     `1*.2.*` matched `192.168.2.1`
+ * allow/deny patterns are compiled at configuration load and matched against the binary client address
+   - IPv4 clients of dual-stack `::` listeners (seen as `::ffff:a.b.c.d`) are matched as IPv4 clients;
+     previously IPv4 `deny` rules were bypassed there
+   - IPv6 patterns match any valid spelling (`0:0:0:0:0:0:0:1`, upper-case hex, leading zeros, `[...]`)
+   - IPv4 patterns never match IPv6 clients and vice versa
+   - invalid patterns (host names, bad addresses or prefix lengths, a prefix with host bits set such as
+     `10.1.2.3/8`) are configuration errors instead of rules that silently never match
+ * YAML parser no longer silently skips parts of the configuration
+   - unexpected structure (unknown key with a mapping/list value, wrong node type, unknown key inside
+     `access`, `access` as a list or scalar, aliases) is a configuration error with a line number;
+     previously it desynchronised the parser and dropped following access rules or the whole rule list
+   - `allow`/`deny` accept a single pattern as well as a list
+ * documentation: examples no longer combine `allow` with a catch-all `deny "*"` (which rejected every client)
+ * test suite: `test_acl.py`
+
 ## Version 2.1.3 (2026-03-06)
 
 **TCP connect timeout and some random bugs**

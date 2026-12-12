@@ -103,11 +103,12 @@ MAX_TRANSFER_SIZE = 256 * 1024  # 256 KB
 
 # Noise address ranges used for random allow/deny ACL entries (non-test ranges)
 _NOISE_RANGES = [
-    "10.0.0.*", "10.1.*", "10.2.0.*",
-    "192.168.0.*", "192.168.1.*", "192.168.100.*",
-    "172.16.*", "172.17.*",
-    "1.2.3.*", "4.5.6.*", "7.8.9.*",
-    "203.0.113.*", "198.51.100.*",
+    "10.0.0.0/24", "10.1.0.0/16", "10.2.0.0/24",
+    "192.168.0.0/24", "192.168.1.0/24", "192.168.100.0/24",
+    "172.16.0.0/16", "172.17.0.0/16",
+    "1.2.3.0/24", "4.5.6.0/24", "7.8.9.4",
+    "203.0.113.0/24", "198.51.100.0/24",
+    "2001:db8::/32", "fd00:1234::/48",
 ]
 
 
@@ -155,10 +156,10 @@ def _acl_legacy(rng: random.Random, always_allow=None, catchall_deny: bool = Tru
     blocked by subsequent noise.  0–4 random noise patterns from non-test
     address ranges follow.
 
-    ``catchall_deny=True`` appends ``deny *`` as a final guard – suitable for
+    ``catchall_deny=True`` appends ``deny 0.0.0.0/0`` and ``deny ::/0`` as a final guard – suitable for
     per-rule blocks.  Set it to ``False`` for the *global* block, because
     rinetd's 4-pass ACL evaluates global-deny rules *before* per-rule-allow
-    rules, so a global ``deny *`` would reject every connection regardless of
+    rules, so a global catch-all deny would reject every connection regardless of
     any per-rule ``allow`` entries.
     """
     lines = []
@@ -167,7 +168,7 @@ def _acl_legacy(rng: random.Random, always_allow=None, catchall_deny: bool = Tru
     for pat in rng.sample(_NOISE_RANGES, rng.randint(0, min(4, len(_NOISE_RANGES)))):
         lines.append(f"{rng.choice(['allow', 'deny'])} {pat}")
     if catchall_deny:
-        lines.append("deny *")
+        lines += ["deny 0.0.0.0/0", "deny ::/0"]
     return lines
 
 
@@ -175,7 +176,7 @@ def _acl_yaml(rng: random.Random, always_allow=None, catchall_deny: bool = True)
     """
     Build ``(allow_list, deny_list)`` tuples for a YAML ``access:`` section.
 
-    ``catchall_deny`` controls whether ``"*"`` is appended to the deny list.
+    ``catchall_deny`` controls whether ``0.0.0.0/0`` and ``::/0`` are appended to the deny list.
     Same reasoning as for ``_acl_legacy``: omit it in the global block to
     avoid blocking test clients at the global-deny pass.
     """
@@ -187,7 +188,7 @@ def _acl_yaml(rng: random.Random, always_allow=None, catchall_deny: bool = True)
         else:
             deny.append(pat)
     if catchall_deny:
-        deny.append("*")
+        deny += ["0.0.0.0/0", "::/0"]
     return allow, deny
 
 
@@ -293,7 +294,7 @@ def _write_legacy_config(
     set of active cycling rules (changes on each reload).  Both are lists of
     (listen_ip, listen_port, backend_ip, backend_port).
 
-    Per-rule ACLs on pair rules always allow ``127.0.0.*`` first so test
+    Per-rule ACLs on pair rules always allow ``127.0.0.0/24`` first so test
     clients are never blocked.  Cycling rule ACLs are also client-permissive
     since they carry real traffic from the same address range.
     """
@@ -310,9 +311,9 @@ def _write_legacy_config(
     ]
     # Global access rules – always allow test clients as a safety net.
     # catchall_deny=False: rinetd's 4-pass ACL runs global-deny BEFORE
-    # per-rule-allow, so a global "deny *" would block all connections
+    # per-rule-allow, so a global catch-all deny would block all connections
     # even if per-rule blocks explicitly allow the client.
-    lines += _acl_legacy(rng, always_allow=["127.0.0.*"], catchall_deny=False)
+    lines += _acl_legacy(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
     lines.append("")
 
     for listen_ip, listen_port, backend_ip, backend_port in pair_rules:
@@ -323,9 +324,9 @@ def _write_legacy_config(
         )
         # Per-rule ACL: must always permit test clients (127.x.x.x).
         # catchall_deny=False: rinetd pass 4 (per-rule deny) fires AFTER
-        # pass 3 (per-rule allow) and independently of it, so "deny *"
-        # would block 127.0.0.1 even though it matched "allow 127.0.0.*".
-        lines += _acl_legacy(rng, always_allow=["127.0.0.*"], catchall_deny=False)
+        # pass 3 (per-rule allow) and independently of it, so a catch-all deny
+        # would block 127.0.0.1 even though it matched "allow 127.0.0.0/24".
+        lines += _acl_legacy(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
         lines.append("")
 
     for listen_ip, listen_port, backend_ip, backend_port in extra_rules:
@@ -335,7 +336,7 @@ def _write_legacy_config(
             f" [connect-timeout={ct}]"
         )
         # Cycling rules also carry real traffic from 127.0.0.x clients.
-        lines += _acl_legacy(rng, always_allow=["127.0.0.*"], catchall_deny=False)
+        lines += _acl_legacy(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
         lines.append("")
 
     with open(config_path, "w") as fh:
@@ -359,7 +360,7 @@ def _write_yaml_config(
     """
     # catchall_deny=False: same reasoning as _write_legacy_config – global
     # deny rules fire before per-rule allow rules in rinetd's 4-pass ACL.
-    g_allow, g_deny = _acl_yaml(rng, always_allow=["127.0.0.*"], catchall_deny=False)
+    g_allow, g_deny = _acl_yaml(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
 
     lines = [
         "global:",
@@ -392,7 +393,7 @@ def _write_yaml_config(
     for listen_ip, listen_port, backend_ip, backend_port in pair_rules:
         ct = rng.randint(CONNECT_TIMEOUT_MIN, CONNECT_TIMEOUT_MAX)
         # catchall_deny=False: same independent-pass reasoning as legacy format.
-        r_allow, r_deny = _acl_yaml(rng, always_allow=["127.0.0.*"], catchall_deny=False)
+        r_allow, r_deny = _acl_yaml(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
         lines += [
             f"  - name: pair-{listen_port}",
             f'    bind: "{listen_ip}:{listen_port}/tcp"',
@@ -414,7 +415,7 @@ def _write_yaml_config(
     for listen_ip, listen_port, backend_ip, backend_port in extra_rules:
         ct = rng.randint(CONNECT_TIMEOUT_MIN, CONNECT_TIMEOUT_MAX)
         # Cycling rules carry real traffic; always allow test clients.
-        r_allow, r_deny = _acl_yaml(rng, always_allow=["127.0.0.*"], catchall_deny=False)
+        r_allow, r_deny = _acl_yaml(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
         lines += [
             f"  - name: extra-{listen_port}",
             f'    bind: "{listen_ip}:{listen_port}/tcp"',
