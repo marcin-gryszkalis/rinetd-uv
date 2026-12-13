@@ -392,6 +392,17 @@ concurrent outgoing connections per forwarding rule (configurable via
 <code>max_udp_connections</code>) to prevent file descriptor exhaustion.
 When this limit is reached, the oldest (least recently used) connection
 is automatically closed to make room for new connections.</p>
+<p>Each UDP connection uses its own socket, connected to the selected
+backend: only datagrams coming from the backend’s address and port are
+forwarded to the client, anything else sent to that socket is dropped. A
+backend that answers from a different address or port than the one it
+was sent to (for example a TFTP server, which replies from a new port,
+or a multi-homed host replying from another address) therefore cannot be
+used through <strong>rinetd-uv</strong>. When DNS refresh changes the
+backend’s address, the socket follows it. If the backend reports an
+error (for example ICMP port unreachable while it is down), it is logged
+once per connection and the connection stays open, so it continues once
+the backend is back.</p>
 <h5 id="source-address">Source Address</h5>
 <p>A forwarding rule option allows binding to a specific local address
 when sending data to the other end.</p>
@@ -1455,6 +1466,9 @@ contains valid values for transferred data sizes)</li>
 the <code>*</code> and <code>?</code> wildcards of the original
 <strong>rinetd</strong> are rejected at startup (see <a
 href="#pattern-syntax">Pattern Syntax</a> for replacements)</li>
+<li>since 3.0 a UDP backend must reply from the address and port it was
+sent to; replies from anywhere else are dropped (see <a
+href="#udp-timeout">UDP Timeout</a>)</li>
 <li>original rinetd mentioned possibility to proxy traffic between
 differen protocols (UDP &lt;-&gt; TCP), in <strong>rinetd-uv</strong>
 it’s not possible due to fundamental protocol incompatibilities. See

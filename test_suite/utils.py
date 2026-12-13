@@ -172,6 +172,21 @@ def ipv6_available():
         return False
 
 
+# Pair tests bind predictable ports (base + pair_id) on fixed addresses.  Under pytest-xdist several workers run such
+# tests at once, so each worker gets its own slice of the port space; without it they bind the same ports and fail with
+# EADDRINUSE.  45 slices fit in 20000-64999; with more workers the slices wrap and collisions become possible again.
+PAIR_PORT_SLICE = 1000
+PAIR_PORT_FIRST = 20000
+PAIR_PORT_SLICES = (65000 - PAIR_PORT_FIRST) // PAIR_PORT_SLICE
+
+
+def worker_port_base():
+    """First port of this xdist worker's slice (PAIR_PORT_FIRST when not running under xdist)."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "")
+    index = int(worker[2:]) if worker.startswith("gw") and worker[2:].isdigit() else 0
+    return PAIR_PORT_FIRST + (index % PAIR_PORT_SLICES) * PAIR_PORT_SLICE
+
+
 def get_free_port(ipv6=False):
     """
     Get a free port on localhost.
@@ -1238,18 +1253,19 @@ def run_client_server_pair(listen_proto, connect_proto, mode, size, chunk_size,
 
     server = None
     try:
+        if pair_id >= PAIR_PORT_SLICE:
+            raise ValueError(f"pair_id {pair_id} exceeds the per-worker port slice (max {PAIR_PORT_SLICE - 1})")
+
         # Create backend server with fixed IP and port range
         if connect_proto == "unix":
             backend_path = str(tmp_path / f"backend_{pair_id}.sock")
             server = create_backend_server(connect_proto, mode, backend_path)
             result["backend_path"] = backend_path
         else:
-            # Use 127.0.0.3 for backend servers with port = base + pair_id
+            # Use 127.0.0.3 for backend servers with port = worker base + pair_id
             # This matches the rinetd listen port strategy (separate IP to avoid conflicts)
             backend_ip = "127.0.0.3"
-            backend_port = 20000 + pair_id
-            if backend_port > 65535:
-                raise ValueError(f"pair_id {pair_id} exceeds port range (max 45535)")
+            backend_port = worker_port_base() + pair_id
             server = create_backend_server(connect_proto, mode, host=backend_ip, port=backend_port)
             result["backend_ip"] = backend_ip
 
@@ -1272,13 +1288,9 @@ def run_client_server_pair(listen_proto, connect_proto, mode, size, chunk_size,
         else:
             # Use fixed IP with port range allocation
             # Linux allows 127.0.0.0/8, but FreeBSD requires explicit IP configuration
-            # Use 127.0.0.2 for rinetd listen addresses with port = base + pair_id
-            # Base port 20000 avoids conflicts with common services
-            # Supports up to ~45,000 pairs (20000-65535)
+            # Use 127.0.0.2 for rinetd listen addresses with port = worker base + pair_id (see worker_port_base)
             listen_ip = "127.0.0.2"
-            listen_port = 20000 + pair_id
-            if listen_port > 65535:
-                raise ValueError(f"pair_id {pair_id} exceeds port range (max 45535)")
+            listen_port = worker_port_base() + pair_id
             result["listen_port"] = listen_port
             result["listen_ip"] = listen_ip
 

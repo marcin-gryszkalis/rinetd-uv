@@ -383,6 +383,58 @@ class TestYamlBackendProtocol:
 
 
 # =============================================================================
+# UDP session socket is connected to its backend (SAST-2026-12 H5)
+# =============================================================================
+
+class TestUdpSessionReconnect:
+
+    def test_session_follows_dns_change(self, start):
+        """A running session reconnects to the new address; the old backend can no longer answer it."""
+        port = get_free_port()
+        socks = []
+        try:
+            for addr in ("127.0.0.2", "127.0.0.3"):
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                socks.append(s)
+                s.bind((addr, port))
+                s.settimeout(3)
+        except OSError as e:
+            for s in socks:
+                s.close()
+            pytest.skip(f"cannot bind loopback aliases: {e}")
+        old, new = socks
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client.settimeout(2)
+        try:
+            listen = get_free_port()
+            cfg = yaml_rule(listen, port, backend_opts="        dns_refresh: 1\n").replace(
+                f"127.0.0.1:{listen}/tcp", f"127.0.0.1:{listen}/udp")
+            r = start(cfg, ["b.test 127.0.0.2"])
+            time.sleep(0.5)
+
+            client.sendto(b"one", ("127.0.0.1", listen))
+            data, old_session = old.recvfrom(64)
+            assert data == b"one"
+
+            r.set_dns(["b.test 127.0.0.3"])
+            assert wait_until(lambda: "now resolves to 127.0.0.3" in r.output()), r.output()
+
+            client.sendto(b"two", ("127.0.0.1", listen))
+            data, new_session = new.recvfrom(64)
+            assert data == b"two"
+
+            old.sendto(b"stale", old_session)
+            new.sendto(b"fresh", new_session)
+            assert client.recv(64) == b"fresh"
+            client.settimeout(0.5)
+            with pytest.raises(socket.timeout):
+                client.recv(64)
+        finally:
+            for s in socks + [client]:
+                s.close()
+
+
+# =============================================================================
 # Address-family filter for single-address names (SAST-2026-12 I9)
 # =============================================================================
 

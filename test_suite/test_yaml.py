@@ -442,7 +442,7 @@ rules:
 class TestInvalidCombinations:
     """Tests for invalid combinations of values."""
 
-    def test_backend_with_both_host_and_path(self, rinetd_path, tmp_path):
+    def test_mixed_tcp_and_unix_backends(self, rinetd_path, tmp_path):
         """A rule may mix TCP and Unix socket backends."""
         port = get_free_port()
         yaml_content = f"""
@@ -472,7 +472,7 @@ rules:
         # UDP to Unix socket is not supported
         assert not success, "Should fail with UDP to Unix socket"
 
-    def test_mixed_protocol_backends(self, rinetd_path, tmp_path):
+    def test_backend_inherits_listener_protocol(self, rinetd_path, tmp_path):
         """A backend without a protocol inherits the listener's."""
         port = get_free_port()
         yaml_content = f"""

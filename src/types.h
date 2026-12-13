@@ -321,9 +321,13 @@ struct _connection_info
     struct _connection_info *lru_prev;      /* Previous in LRU list (per-server) */
     struct _connection_info *lru_next;      /* Next in LRU list (per-server) */
 
-    /* Load balancing: selected backend for this connection (NULL for legacy) */
+    /* Load balancing: selected backend for this connection (NULL after a reload) */
     BackendInfo *selected_backend;
     RuleInfo *rule;                         /* Parent rule (for stats updates) */
+
+    /* UDP: address the backend socket is connected to (AF_UNSPEC while not connected) */
+    struct sockaddr_storage udp_peer;
+    int udp_error_logged;                   /* backend error already reported for this session */
 };
 
 /* Option parsing */

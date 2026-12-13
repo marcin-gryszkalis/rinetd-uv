@@ -18,7 +18,7 @@ sudo make install
   - autoconf (version 2.52 or later)
   - automake (version 1.18 or later recommended)
 - **pkg-config**: For detecting library dependencies
-- **libuv**: Event loop library (tested with version 1.51.0)
+- **libuv**: Event loop library, version 1.27 or newer (tested with 1.51.0)
   - Development headers required (libuv-dev or libuv1-dev package)
 - **libyaml**: YAML parser library (version 0.1 or later)
   - Development headers required (libyaml-dev package)
@@ -186,7 +186,7 @@ See: [test_suite/README.md].
 
 **Error:**
 ```
-configure: error: libuv >= 1.0 not found
+configure: error: libuv >= 1.27 not found
 ```
 
 **Solution:**

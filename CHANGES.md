@@ -60,6 +60,15 @@
    - `dns_multi_ip_proto` also selects the address when only one passes it (previously the first address of any
      family was used, e.g. IPv6 despite `ipv4`; SAST-2026-12 I9), also on DNS refresh; a host name without an
      address of the selected family is a configuration error; literal addresses are not filtered
+ * **INCOMPATIBILITY** UDP: replies are accepted only from the backend (SAST-2026-12 H5)
+   - each session socket is connected to its backend, so a datagram sent to it from any other address or port is
+     dropped; previously anyone who found the session port could inject datagrams that were forwarded to the client
+     (e.g. forged DNS answers); a backend that replies from another port or address (TFTP) no longer works
+   - the session follows a backend address changed by DNS refresh
+   - ICMP errors of the backend (port unreachable) are logged once per session; the session stays open
+   - a session whose socket cannot be bound (configured source address) or connected is not opened; such a
+     failure late in session setup also corrupted the session list used for LRU eviction
+   - libuv 1.27 or newer is required
  * connection log: a connection refused by the access rules names the forwarding rule as destination (port `0`)
    instead of the rule's first backend, which it never reached; characters that could break the log format
    are replaced with `_`

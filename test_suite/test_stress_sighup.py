@@ -35,6 +35,7 @@ from .utils import (
     random_transfer_params,
     recv_all,
     wait_for_port,
+    worker_port_base,
 )
 
 # ============================================================
@@ -92,9 +93,11 @@ BACKEND_IP = "127.0.0.3"       # backend echo servers for permanent pairs
 EXTRA_LISTEN_IP = "127.0.0.5"  # rinetd listeners for cycling rules
 EXTRA_BACKEND_IP = "127.0.0.6" # backend echo servers for cycling rules
 
-# Port bases: actual port = base + pair_id / rule_id
-PAIR_BASE_PORT = 20000
-EXTRA_BASE_PORT = 45000
+# Port bases: actual port = base + pair_id / rule_id.  Both use this xdist worker's port slice (see worker_port_base);
+# the two sets live on different addresses, so they can share it.  Pairs (<= 500) and cycling rules (20 + 2 per
+# reload) stay well below PAIR_PORT_SLICE.
+PAIR_BASE_PORT = worker_port_base()
+EXTRA_BASE_PORT = worker_port_base()
 
 # Maximum transfer size per individual echo exchange (bytes).
 # Kept below typical loopback socket buffer to avoid a send/recv deadlock on
@@ -268,7 +271,7 @@ def _write_yaml_config(
     Write a rinetd YAML configuration file.
 
     Rule names are derived from the listen port (e.g. ``pair-20000``,
-    ``extra-45007``) which guarantees uniqueness across reload cycles since
+    ``extra-20027``) which guarantees uniqueness across reload cycles since
     port numbers are assigned monotonically and never reused.
     """
     # catchall_deny=False: global

@@ -310,6 +310,20 @@ outgoing connections per forwarding rule (configurable via
 \f[CR]max_udp_connections\f[R]) to prevent file descriptor exhaustion.
 When this limit is reached, the oldest (least recently used) connection
 is automatically closed to make room for new connections.
+.PP
+Each UDP connection uses its own socket, connected to the selected
+backend: only datagrams coming from the backend\(cqs address and port
+are forwarded to the client, anything else sent to that socket is
+dropped.
+A backend that answers from a different address or port than the one it
+was sent to (for example a TFTP server, which replies from a new port,
+or a multi\-homed host replying from another address) therefore cannot
+be used through \f[B]rinetd\-uv\f[R].
+When DNS refresh changes the backend\(cqs address, the socket follows
+it.
+If the backend reports an error (for example ICMP port unreachable while
+it is down), it is logged once per connection and the connection stays
+open, so it continues once the backend is back.
 .SS Source Address
 A forwarding rule option allows binding to a specific local address when
 sending data to the other end.
@@ -1550,6 +1564,9 @@ the \f[CR]pidlogfile\f[R] option became \f[CR]pid_file\f[R]
 since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the
 \f[CR]*\f[R] and \f[CR]?\f[R] wildcards of the original \f[B]rinetd\f[R]
 are rejected at startup (see Pattern Syntax for replacements)
+.IP \(bu 2
+since 3.0 a UDP backend must reply from the address and port it was sent
+to; replies from anywhere else are dropped (see UDP Timeout)
 .IP \(bu 2
 original rinetd mentioned possibility to proxy traffic between differen
 protocols (UDP <\-> TCP), in \f[B]rinetd\-uv\f[R] it\(cqs not possible

@@ -326,9 +326,9 @@ Comprehensive tests for YAML configuration parsing, validation, and error handli
 | `test_rule_missing_bind` | Each rule must have bind address(es) |
 | `test_rule_missing_connect` | Each rule must have backend(s) |
 | `test_duplicate_rule_names` | Rejects duplicate rule names |
-| `test_backend_with_both_host_and_path` | Backend cannot have both TCP and Unix socket |
+| `test_mixed_tcp_and_unix_backends` | A rule may mix TCP and Unix socket backends |
 | `test_udp_with_unix_socket` | UDP cannot use Unix sockets |
-| `test_mixed_protocol_backends` | All backends in a rule must use same protocol |
+| `test_backend_inherits_listener_protocol` | A backend without a protocol inherits the listener's |
 
 **Marker:** `@pytest.mark.expect_rinetd_errors` (tests expect rinetd to exit with error)
 
@@ -459,11 +459,13 @@ Client3 ─┘                         Client3 → rinetd → Server3
 
 To avoid port conflicts with 500-1000 concurrent pairs, we use fixed loopback IPs with allocated port ranges:
 
-- **Rinetd listen addresses:** `127.0.0.2:20000+pair_id`
-- **Backend server addresses:** `127.0.0.3:20000+pair_id`
-- **Port range:** 20000-65535 (supports up to 45,535 concurrent pairs)
+- **Rinetd listen addresses:** `127.0.0.2:base+pair_id`
+- **Backend server addresses:** `127.0.0.3:base+pair_id`
+- **Port slices:** `base` is 20000 for a serial run. Under `-n`, each xdist worker gets its own 1000-port slice
+  (`gw0` 20000-20999, `gw1` 21000-21999, ...; see `worker_port_base()` in `utils.py`), so tests on different workers
+  never bind the same ports. Up to 1000 pairs per test; 45 slices fit below 65000, beyond `gw44` slices are reused.
 
-**Example:**
+**Example (serial run, or worker `gw0`):**
 - Pair 0: Client connects to `127.0.0.2:20000` (rinetd) → rinetd forwards to `127.0.0.3:20000` (backend)
 - Pair 1: Client connects to `127.0.0.2:20001` (rinetd) → rinetd forwards to `127.0.0.3:20001` (backend)
 - Pair 100: Client connects to `127.0.0.2:20100` (rinetd) → rinetd forwards to `127.0.0.3:20100` (backend)
@@ -608,8 +610,9 @@ net.ipv6.conf.lo.disable_ipv6=0
 
 ### Port binding errors ("Address already in use")
 
-- Modern 1:1 architecture uses fixed IPs (127.0.0.2, 127.0.0.3) with port range 20000-65535
-- Conflicts should be rare (port range starts at 20000, avoiding common services)
+- Modern 1:1 architecture uses fixed IPs (127.0.0.2, 127.0.0.3) with ports from 20000, one 1000-port slice per xdist
+  worker (`test_stress_sighup.py` also uses 127.0.0.5 and 127.0.0.6)
+- With more than 45 xdist workers the slices are reused and pair tests can collide; use a smaller `-n`
 - On **FreeBSD**, ensure test IPs are configured: `sudo ifconfig lo0 alias 127.0.0.2` and `sudo ifconfig lo0 alias 127.0.0.3`
 - On **Linux**, 127.0.0.2 and 127.0.0.3 work automatically
 - If you see errors, check for zombie rinetd processes: `pkill -9 rinetd-uv`

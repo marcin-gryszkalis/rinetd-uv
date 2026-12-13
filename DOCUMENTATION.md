@@ -232,6 +232,8 @@ rules:
 
 **Note:** rinetd-uv limits UDP connections to 5000 concurrent outgoing connections per forwarding rule (configurable via `max_udp_connections`) to prevent file descriptor exhaustion. When this limit is reached, the oldest (least recently used) connection is automatically closed to make room for new connections.
 
+Each UDP connection uses its own socket, connected to the selected backend: only datagrams coming from the backend's address and port are forwarded to the client, anything else sent to that socket is dropped. A backend that answers from a different address or port than the one it was sent to (for example a TFTP server, which replies from a new port, or a multi-homed host replying from another address) therefore cannot be used through **rinetd-uv**. When DNS refresh changes the backend's address, the socket follows it. If the backend reports an error (for example ICMP port unreachable while it is down), it is logged once per connection and the connection stays open, so it continues once the backend is back.
+
 ##### Source Address
 
 A forwarding rule option allows binding to a specific local address when sending data to the other end.
@@ -986,6 +988,7 @@ Two rules with the same effective source ip/port and different destination ip/po
 - logging format and behavior changed slightly: date is in the iso8601 format (yyyy-mm-ddThh:mm:ss+tz:tz), for every connection 2 lines are logged - one with 'open' result and one with 'done-' result (this entry contains valid values for transferred data sizes)
 - the `pidlogfile` option became `pid_file`
 - since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the `*` and `?` wildcards of the original **rinetd** are rejected at startup (see [Pattern Syntax](#pattern-syntax) for replacements)
+- since 3.0 a UDP backend must reply from the address and port it was sent to; replies from anywhere else are dropped (see [UDP Timeout](#udp-timeout))
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.
 
 ## PERFORMANCE NOTES

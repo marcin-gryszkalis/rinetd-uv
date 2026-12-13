@@ -9,7 +9,7 @@
 #
 # Requirements:
 #   - CMake >= 3.14
-#   - libuv >= 1.0 (pkg-config: libuv)
+#   - libuv >= 1.27 (pkg-config: libuv)
 #   - libyaml (pkg-config: yaml-0.1)
 
 cmake_minimum_required(VERSION 3.14)
@@ -27,7 +27,7 @@ project(rinetd-uv VERSION ${NUMERIC_VERSION} LANGUAGES C)
 find_package(PkgConfig REQUIRED)
 
 # Find required libraries
-pkg_check_modules(LIBUV REQUIRED libuv>=1.0)
+pkg_check_modules(LIBUV REQUIRED libuv>=1.27)
 pkg_check_modules(YAML REQUIRED yaml-0.1)
 
 # Include check modules

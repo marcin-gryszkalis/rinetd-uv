@@ -2108,6 +2108,42 @@ static void handle_close_cb(uv_handle_t *handle)
 static void udp_send_cb(uv_udp_send_t *req, int status);
 static void udp_timeout_cb(uv_timer_t *timer);
 static void udp_local_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *buf, const struct sockaddr *addr, unsigned flags);
+static int sockaddr_equal(struct sockaddr_storage const *a, struct sockaddr_storage const *b);
+
+/* Connect the session's backend socket. The kernel then delivers only datagrams from the
+   backend address and port (SAST-2026-12 H5: the unconnected socket forwarded anyone's
+   datagrams to the client), fixes the local address to the backend-facing one, and reports
+   ICMP errors. A connected socket must be disconnected before connecting to a new address. */
+static int udp_connect_backend(ConnectionInfo *cnx, struct addrinfo const *ai)
+{
+    if (ai->ai_addrlen > sizeof(cnx->udp_peer))
+        return UV_EINVAL;
+
+    uv_udp_t *handle = &cnx->local_uv_handle.udp;
+    if (cnx->udp_peer.ss_family != AF_UNSPEC) {
+        int ret = uv_udp_connect(handle, NULL);
+        if (ret != 0)
+            return ret;
+        memset(&cnx->udp_peer, 0, sizeof(cnx->udp_peer));
+    }
+
+    int ret = uv_udp_connect(handle, ai->ai_addr);
+    if (ret == 0)
+        memcpy(&cnx->udp_peer, ai->ai_addr, ai->ai_addrlen);
+    return ret;
+}
+
+/* ICMP errors (port or host unreachable) of the connected backend socket. The session stays
+   open, as it did when these errors were invisible: a restarted backend answers again. Report
+   once per session - a client sending to a dead backend must not produce a line per datagram,
+   and closing the session would only make every datagram open a new one and log again. */
+static void udp_backend_error(ConnectionInfo *cnx, char const *what, int err)
+{
+    if (cnx->udp_error_logged || cnx->coClosing)
+        return;
+    cnx->udp_error_logged = 1;
+    logErrorConn(cnx, "UDP %s: %s\n", what, uv_strerror(err));
+}
 
 /* UDP send to backend - takes ownership of buffer */
 static void udp_send_to_backend(ConnectionInfo *cnx, char *data, int data_len, int alloc_size)
@@ -2142,14 +2178,26 @@ static void udp_send_to_backend(ConnectionInfo *cnx, char *data, int data_len, i
         return;
     }
 
-    /* Copy address with correct size (not full sockaddr_storage which would overrun) */
-    memset(&sreq->dest_addr, 0, sizeof(sreq->dest_addr));
-    memcpy(&sreq->dest_addr, backend_addr->ai_addr, backend_addr->ai_addrlen);
+    /* DNS refresh may have moved the backend; follow it as the unconnected socket used to */
+    if (!sockaddr_equal(&cnx->udp_peer, (struct sockaddr_storage const *)backend_addr->ai_addr)) {
+        int ret = udp_connect_backend(cnx, backend_addr);
+        if (ret != 0) {
+            /* The socket may be left unconnected: close the session, the next datagram
+               starts a new one (with a socket of the new address family, if it changed) */
+            buffer_pool_free(data, alloc_size);
+            free(sreq);
+            logErrorConn(cnx, "UDP reconnect to changed backend address failed: %s, closing session\n",
+                         uv_strerror(ret));
+            handleClose(cnx, &cnx->local, &cnx->remote);
+            return;
+        }
+    }
 
     /* Set up buffer for sending */
     uv_buf_t wrbuf = uv_buf_init(data, data_len);
 
-    int ret = uv_udp_send(&sreq->req, &cnx->local_uv_handle.udp, &wrbuf, 1, backend_addr->ai_addr, udp_send_cb);
+    /* Connected socket: libuv rejects an explicit destination (UV_EISCONN) */
+    int ret = uv_udp_send(&sreq->req, &cnx->local_uv_handle.udp, &wrbuf, 1, NULL, udp_send_cb);
     if (ret != 0) {
         logErrorConn(cnx, "uv_udp_send (to backend) error: %s\n", uv_strerror(ret));
         buffer_pool_free(sreq->buffer, sreq->alloc_size);
@@ -2214,10 +2262,13 @@ static void udp_send_cb(uv_udp_send_t *req, int status)
     /* Return buffer to pool */
     buffer_pool_free(sreq->buffer, sreq->alloc_size);
 
-    if (status < 0) {
-        logErrorConn(cnx, "UDP send error: %s\n", uv_strerror(status));
-        /* For UDP, we don't close on send errors - just log */
-
+    /* UV_ECANCELED: the handle is closing and the send was dropped, nothing to report */
+    if (status < 0 && status != UV_ECANCELED) {
+        /* The connected backend socket reports ICMP errors (port unreachable) on send too */
+        if (sreq->is_to_backend)
+            udp_backend_error(cnx, "send to backend failed", status);
+        else
+            logErrorConn(cnx, "UDP send error: %s\n", uv_strerror(status));
     }
 
     /* Free the send request */
@@ -2419,18 +2470,20 @@ static void udp_timeout_cb(uv_timer_t *timer)
 /* UDP local (backend) receive callback */
 static void udp_local_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *buf, const struct sockaddr *addr, unsigned flags)
 {
-    (void)addr;  /* Unused - we already know the backend */
     (void)flags;
     ConnectionInfo *cnx = (ConnectionInfo*)handle->data;
 
     if (nread < 0) {
-        logErrorConn(cnx, "UDP local recv error: %s\n", uv_strerror((int)nread));
         if (buf->base)
             buffer_pool_free(buf->base, buf->len);
+        udp_backend_error(cnx, "backend receive failed", (int)nread);
         return;
     }
 
-    if (nread == 0) {
+    /* The kernel filters a connected socket, but datagrams queued between bind and connect,
+       or while reconnecting after a DNS change, came from anyone: drop all but the backend's
+       (SAST-2026-12 H5). Silently - logging would let any sender flood the log. */
+    if (nread == 0 || !addr || !sockaddr_equal(&cnx->udp_peer, (struct sockaddr_storage const *)addr)) {
         if (buf->base)
             buffer_pool_free(buf->base, buf->len);
         return;
@@ -2441,6 +2494,21 @@ static void udp_local_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *b
 
     /* Send immediately to client - udp_send_to_client takes ownership of buf->base */
     udp_send_to_client(cnx, buf->base, (int)nread, buf->len);
+}
+
+/* Undo a new UDP session whose backend socket exists but which is not yet in the hash table or
+   LRU list. handleClose() must not be used here: removing a session that was never inserted
+   from the LRU list would clear the list head and tail and decrement another session's count. */
+static void udp_session_setup_failed(ConnectionInfo *cnx, uv_buf_t const *buf)
+{
+    cnx->coClosing = 1;    /* never opened: no close event, and a reload must not finalize it */
+    if (cnx->selected_backend)
+        lb_backend_connection_end(cnx->selected_backend, 0, 0);
+    cnx->local_handle_closing = 1;
+    uv_close((uv_handle_t*)&cnx->local_uv_handle.udp, handle_close_cb);
+    cnx->timer_closing = 1;
+    uv_close((uv_handle_t*)&cnx->timeout_timer, handle_close_cb);
+    buffer_pool_free(buf->base, buf->len);
 }
 
 /* UDP server receive callback */
@@ -2627,8 +2695,12 @@ static void udp_server_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *
         }
         ret = uv_udp_bind(&cnx->local_uv_handle.udp, (struct sockaddr *)&any_addr, 0);
     }
-    if (ret != 0)
+    /* Continuing would let connect() bind any address, ignoring a configured source */
+    if (ret != 0) {
         logErrorConn(cnx, "UDP bind error: %s\n", uv_strerror(ret));
+        udp_session_setup_failed(cnx, buf);
+        return;
+    }
 
     set_socket_buffer_sizes((uv_handle_t *)&cnx->local_uv_handle.udp);
 
@@ -2637,12 +2709,19 @@ static void udp_server_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *
     uv_fileno((uv_handle_t*)&cnx->local_uv_handle.udp, &local_fd);
     cnx->local.fd = local_fd;
 
+    /* Connect before receiving, so nothing but the backend's replies is read (H5) */
+    ret = udp_connect_backend(cnx, backend_addr);
+    if (ret != 0) {
+        logErrorConn(cnx, "UDP connect to backend failed: %s\n", uv_strerror(ret));
+        udp_session_setup_failed(cnx, buf);
+        return;
+    }
+
     /* Start receiving on local socket */
     ret = uv_udp_recv_start(&cnx->local_uv_handle.udp, alloc_buffer_udp_server_cb, udp_local_recv_cb);
     if (ret != 0) {
         logErrorConn(cnx, "uv_udp_recv_start (local) error: %s\n", uv_strerror(ret));
-        handleClose(cnx, &cnx->local, &cnx->remote);
-        buffer_pool_free(buf->base, buf->len);
+        udp_session_setup_failed(cnx, buf);
         return;
     }
 
