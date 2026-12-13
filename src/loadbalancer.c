@@ -533,7 +533,7 @@ void lb_rule_update_stats(RuleInfo *rule)
             b->effective_weight = 0;
             continue;
         }
-        rule->total_weight += (uint64_t)b->weight;
+        rule->total_weight += b->weight;
         b->effective_weight = b->healthy ? b->weight : 0;
         if (b->healthy)
             rule->healthy_count++;
