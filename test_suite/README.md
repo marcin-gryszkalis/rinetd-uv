@@ -354,6 +354,18 @@ Re-resolution of backend names and reload/shutdown while a lookup is in flight. 
 | `TestYamlKeyOrder` | `global` before or after `rules` gives the same multi-IP expansion and refresh filter |
 | `TestYamlBackendProtocol` | Backends get the rule's protocol even when `connect` precedes `bind` |
 | `TestFamilyFilter` | `dns_multi_ip_proto` picks the address of single-address names (load and refresh); no match is an error; literals unfiltered |
+| `TestUdpSessionReconnect` | A UDP session reconnects to the backend's new address after a DNS change; replies from the old address are dropped |
+
+### test_udp.py - UDP Socket Security Tests
+
+Who may send datagrams into rinetd's UDP sockets (SAST-2026-12 H5 and M6).
+
+| Test | Description |
+|------|-------------|
+| `test_reply_from_other_source_dropped` | A datagram sent to a session's port by anyone but the backend never reaches the client |
+| `test_exchange_through_connected_socket` | The connected session socket carries a whole exchange in both directions |
+| `test_dead_backend_reported_once_and_session_survives` | ICMP port unreachable is logged once per session; the session works once the backend is up |
+| `test_listener_port_cannot_be_taken_over` | Another socket with `SO_REUSEADDR` cannot bind the listener's port, on the same or the wildcard address |
 
 ### test_lb.py - Load Balancing Feature Tests
 

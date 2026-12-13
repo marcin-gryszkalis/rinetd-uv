@@ -1,7 +1,8 @@
 """
 UDP session socket: only the backend may answer (SAST-2026-12 H5), and backend errors are
-reported once per session.
+reported once per session. The listener port cannot be taken over by another socket (M6).
 """
+import errno
 import socket
 import time
 
@@ -101,4 +102,36 @@ def test_dead_backend_reported_once_and_session_survives(rinetd):
         finally:
             backend.close()
     finally:
+        client.close()
+
+
+@pytest.mark.parametrize("hijack_ip", ["127.0.0.1", "0.0.0.0"])
+def test_listener_port_cannot_be_taken_over(rinetd, hijack_ip):
+    """
+    A local process setting SO_REUSEADDR must not be able to bind the listener's port (SAST-2026-12 M6). With
+    SO_REUSEADDR on both sockets Linux allows the bind and the newest (or more specific) socket receives the clients'
+    datagrams. The wildcard variant covers a socket that would overlap the listener without the same address.
+    """
+    backend = _udp_socket()
+    client = _udp_socket()
+    try:
+        port = get_free_port()
+        rinetd([f"127.0.0.1 {port}/udp 127.0.0.1 {backend.getsockname()[1]}/udp"])
+        time.sleep(0.3)
+
+        hijacker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            hijacker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with pytest.raises(OSError) as exc:
+                hijacker.bind((hijack_ip, port))
+            assert exc.value.errno == errno.EADDRINUSE
+        finally:
+            hijacker.close()
+
+        client.sendto(b"still-ours", ("127.0.0.1", port))
+        backend.settimeout(2)
+        data, _ = backend.recvfrom(65535)
+        assert data == b"still-ours"
+    finally:
+        backend.close()
         client.close()

@@ -955,8 +955,10 @@ static void startServerListening(ServerInfo *srv)
         }
         srv->uv_handle.udp.data = srv;
 
-        /* Bind to address with SO_REUSEADDR */
-        ret = uv_udp_bind(&srv->uv_handle.udp, srv->fromAddrInfo->ai_addr, UV_UDP_REUSEADDR);
+        /* No UV_UDP_REUSEADDR: on UDP it lets any local process that sets it too bind the same port (or a more specific
+           address on it) and receive the clients' datagrams instead of us (SAST-2026-12 M6). UDP has no TIME_WAIT,
+           and a reload closes the old listeners before binding, so nothing needs it. */
+        ret = uv_udp_bind(&srv->uv_handle.udp, srv->fromAddrInfo->ai_addr, 0);
         if (ret != 0) {
             logError("uv_udp_bind() failed for %s:%d: %s\n", srv->fromHost, getPort(srv->fromAddrInfo), uv_strerror(ret));
             exit(1);
