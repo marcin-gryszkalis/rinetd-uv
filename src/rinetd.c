@@ -437,6 +437,238 @@ static void clearConfiguration(void)
     pidFileName = NULL;
 }
 
+/* Load-time analysis of allow/deny rules.
+
+   Deny rules always override allow rules and the global and per-rule checks
+   must both pass (see checkConnectionAllowedAddr()). With first-match habits
+   from nginx or iptables it is easy to write "allow X" plus a catch-all deny,
+   which locks everyone out, or an allow that a deny or the global allow list
+   makes useless. A scope whose allow rules can admit nobody at all is a
+   configuration error; single rules that change nothing are warnings. */
+
+typedef struct {
+    char const *scope;          /* "global access rules", "rule 'web'" */
+    int start, count;           /* slice of allRules; the global scope is [0, globalRulesCount) */
+    int global;
+    AddrPattern const **deny;   /* scratch, allRulesCount entries */
+    AddrPattern const **limit;  /* scratch, allRulesCount entries */
+} AclScope;
+
+static size_t collectAclPatterns(int start, int count, ruleType type, AddrPattern const **out, size_t n)
+{
+    for (int i = start; i < start + count; ++i)
+        if (allRules[i].type == type)
+            out[n++] = &allRules[i].matcher;
+    return n;
+}
+
+/* Index of another rule of the same type in [start, start + count) that makes
+   rule i redundant, or -1. Of two identical rules the later one is redundant. */
+static int findCoveringRule(int start, int count, int i)
+{
+    for (int j = start; j < start + count; ++j) {
+        if (j == i || allRules[j].type != allRules[i].type)
+            continue;
+        if (!addr_pattern_contains(&allRules[j].matcher, &allRules[i].matcher))
+            continue;
+        if (addr_pattern_contains(&allRules[i].matcher, &allRules[j].matcher) && j > i)
+            continue;
+        return j;
+    }
+    return -1;
+}
+
+static int aclAllowShadowed(AclScope const *s, int i)
+{
+    size_t nd = 0, nl = 0;
+    if (!s->global) {
+        nd = collectAclPatterns(0, globalRulesCount, denyRule, s->deny, nd);
+        nl = collectAclPatterns(0, globalRulesCount, allowRule, s->limit, nl);
+    }
+    nd = collectAclPatterns(s->start, s->count, denyRule, s->deny, nd);
+    return addr_pattern_shadowed(&allRules[i].matcher, s->deny, nd, s->limit, nl);
+}
+
+static void reportShadowedAllow(AclScope const *s, int i, int fatal)
+{
+    Rule const *r = &allRules[i];
+    char reason[300];
+
+    snprintf(reason, sizeof(reason), "%s", s->global ? "the deny rules together cover every address it matches"
+        : "every address it matches is denied or not admitted by the global allow rules");
+    int found = 0;
+    for (int pass = 0; pass < 2 && !found; ++pass) {
+        int global = (pass == 0);
+        if (global && s->global)
+            continue;
+        int from = global ? 0 : s->start, to = global ? globalRulesCount : s->start + s->count;
+        for (int j = from; j < to && !found; ++j) {
+            if (allRules[j].type == denyRule && addr_pattern_contains(&allRules[j].matcher, &r->matcher)) {
+                snprintf(reason, sizeof(reason), "it is overridden by %sdeny %s", global ? "global " : "",
+                    allRules[j].pattern);
+                found = 1;
+            }
+        }
+    }
+    if (!found && !s->global) {
+        int globalAllows = 0, outside = 1;
+        for (int j = 0; j < globalRulesCount; ++j) {
+            if (allRules[j].type != allowRule)
+                continue;
+            ++globalAllows;
+            if (addr_pattern_overlaps(&allRules[j].matcher, &r->matcher))
+                outside = 0;
+        }
+        if (outside && globalAllows > 0)
+            snprintf(reason, sizeof(reason), "%s", "it matches no address admitted by the global allow rules");
+    }
+
+    /* Two direct calls rather than a function pointer, so -Wformat checks both. */
+    if (fatal)
+        logError("%s: allow %s can never admit a client: %s\n", s->scope, r->pattern, reason);
+    else
+        logWarning("%s: allow %s has no effect: %s\n", s->scope, r->pattern, reason);
+}
+
+/* A deny is reachable if some client matching it passes the allow checks of
+   its scope and, for a forwarding rule, of the global scope. Prefixes nest or
+   are disjoint, so three that overlap pairwise share an address. */
+static int aclDenyReachable(AclScope const *s, int i)
+{
+    AddrPattern const *d = &allRules[i].matcher;
+    int needGlobal = !s->global && collectAclPatterns(0, globalRulesCount, allowRule, s->limit, 0) > 0;
+    int needScope = 0;
+
+    for (int a = s->start; a < s->start + s->count; ++a) {
+        if (allRules[a].type != allowRule)
+            continue;
+        needScope = 1;
+        if (!addr_pattern_overlaps(&allRules[a].matcher, d))
+            continue;
+        if (!needGlobal)
+            return 1;
+        for (int g = 0; g < globalRulesCount; ++g)
+            if (allRules[g].type == allowRule && addr_pattern_overlaps(&allRules[g].matcher, d)
+                && addr_pattern_overlaps(&allRules[g].matcher, &allRules[a].matcher))
+                return 1;
+    }
+    if (needScope)
+        return 0;
+    if (!needGlobal)
+        return 1;
+    for (int g = 0; g < globalRulesCount; ++g)
+        if (allRules[g].type == allowRule && addr_pattern_overlaps(&allRules[g].matcher, d))
+            return 1;
+    return 0;
+}
+
+/* Returns 1 if the scope admits no client at all. */
+static int checkAclScope(AclScope const *s)
+{
+    int allows = 0, alive = 0;
+    for (int i = s->start; i < s->start + s->count; ++i) {
+        if (allRules[i].type != allowRule)
+            continue;
+        ++allows;
+        if (!aclAllowShadowed(s, i))
+            ++alive;
+    }
+    int fatal = allows > 0 && alive == 0;
+
+    for (int i = s->start; i < s->start + s->count; ++i) {
+        Rule const *r = &allRules[i];
+        if (r->type == allowRule) {
+            if (aclAllowShadowed(s, i)) {
+                reportShadowedAllow(s, i, fatal);
+                continue;
+            }
+            int j = findCoveringRule(s->start, s->count, i);
+            if (j >= 0)
+                logWarning("%s: allow %s has no effect: it is already covered by allow %s\n",
+                    s->scope, r->pattern, allRules[j].pattern);
+            continue;
+        }
+
+        int j = findCoveringRule(s->start, s->count, i);
+        if (j >= 0) {
+            logWarning("%s: deny %s has no effect: it is already covered by deny %s\n",
+                s->scope, r->pattern, allRules[j].pattern);
+            continue;
+        }
+        if (!s->global) {
+            j = findCoveringRule(0, globalRulesCount, i);
+            if (j >= 0) {
+                logWarning("%s: deny %s has no effect: it is already covered by global deny %s\n",
+                    s->scope, r->pattern, allRules[j].pattern);
+                continue;
+            }
+        }
+        if (!aclDenyReachable(s, i))
+            logWarning("%s: deny %s has no effect: it matches no client admitted by the allow rules\n",
+                s->scope, r->pattern);
+    }
+
+    if (fatal)
+        logError("%s: no client can connect: every allow rule is overridden by a deny rule or lies outside the global "
+            "allow rules (deny rules always take precedence over allow rules; a whitelist needs only allow rules)\n",
+            s->scope);
+    return fatal;
+}
+
+static void checkAccessRules(void)
+{
+    if (allRulesCount == 0)
+        return;
+
+    AddrPattern const **deny = malloc(sizeof(*deny) * (size_t)allRulesCount);
+    AddrPattern const **limit = malloc(sizeof(*limit) * (size_t)allRulesCount);
+    if (!deny || !limit) {
+        logError("out of memory while checking access rules\n");
+        exit(1);
+    }
+
+    AclScope s = { .scope = "global access rules", .start = 0, .count = globalRulesCount, .global = 1,
+                   .deny = deny, .limit = limit };
+    int errors = checkAclScope(&s);
+
+    char scope[300];
+    s.scope = scope;
+    s.global = 0;
+    if (usingYamlConfig) {
+        for (int i = 0; i < yamlRulesCount; ++i) {
+            if (yamlRules[i].rulesCount == 0)
+                continue;
+            snprintf(scope, sizeof(scope), "rule '%s'", yamlRules[i].name ? yamlRules[i].name : "?");
+            s.start = yamlRules[i].rulesStart;
+            s.count = yamlRules[i].rulesCount;
+            errors += checkAclScope(&s);
+        }
+    } else {
+        for (int i = 0; i < seTotal; ++i) {
+            ServerInfo const *si = &seInfo[i];
+            if (si->rulesCount == 0)
+                continue;
+            /* A rule expanded to several listeners shares one slice of rules; report it once. */
+            if (i > 0 && seInfo[i - 1].rulesStart == si->rulesStart && seInfo[i - 1].rulesCount == si->rulesCount)
+                continue;
+            if (si->fromAddrInfo)
+                snprintf(scope, sizeof(scope), "rule '%s %u'", si->fromHost, (unsigned)getPort(si->fromAddrInfo));
+            else
+                snprintf(scope, sizeof(scope), "rule '%s'", si->fromHost);
+            s.start = si->rulesStart;
+            s.count = si->rulesCount;
+            errors += checkAclScope(&s);
+        }
+    }
+
+    free(deny);
+    free(limit);
+    if (errors) {
+        logError("invalid access rules in configuration\n");
+        exit(1);
+    }
+}
+
 static void readConfiguration(char const *file)
 {
     logInfo("loading configuration from: %s\n", file);
@@ -495,6 +727,8 @@ static void readConfiguration(char const *file)
             logFd = -1;
         }
     }
+
+    checkAccessRules();
 }
 
 void addServer(char *bindAddress, char *bindPort, int bindProtocol,
@@ -3027,8 +3261,8 @@ RETSIGTYPE quit(int s)
         if (iterations % 10 == 0) {
             uv_metrics_t metrics;
             uv_metrics_info(main_loop, &metrics);
-            logDebug("closing: iteration %d -- %lld events -- alive=%d -- handles=%u\n",
-                     iterations, metrics.events_waiting, uv_loop_alive(main_loop),
+            logDebug("closing: iteration %d -- %llu events -- alive=%d -- handles=%u\n",
+                     iterations, (unsigned long long)metrics.events_waiting, uv_loop_alive(main_loop),
                      main_loop->active_handles);
         }
     }

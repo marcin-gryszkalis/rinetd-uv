@@ -340,6 +340,7 @@ Allow/deny matching on binary addresses and strict validation of access rules (l
 | `TestLegacyPatterns` | CIDR allow/deny, IPv4-mapped patterns, invalid patterns and removed wildcards rejected with a CIDR hint |
 | `TestLegacyIPv6` | IPv4 clients of dual-stack `::` listeners matched as IPv4, IPv6 spellings, family separation (`ipv6` marker) |
 | `TestYamlAccess` | Scalar/list `allow`/`deny`, global rules, invalid patterns and invalid YAML structure rejected with a line number |
+| `TestAclAnalysis` | Load-time analysis: scopes whose allow rules are all overridden are rejected, rules without effect warn |
 
 ### test_lb.py - Load Balancing Feature Tests
 

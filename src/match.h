@@ -49,3 +49,17 @@ int addr_pattern_compile(char const *text, AddrPattern *out, char *err, size_t e
 int addr_pattern_subject_init(AddrPatternSubject *subj, struct sockaddr_storage const *ss);
 
 int addr_pattern_match(AddrPattern const *p, AddrPatternSubject const *subj);
+
+/* Set relations for load-time analysis of access rules. Patterns of different
+   families never contain or overlap each other. Two prefixes either nest or
+   are disjoint, so "overlaps" means one contains the other. */
+int addr_pattern_contains(AddrPattern const *outer, AddrPattern const *inner);
+int addr_pattern_overlaps(AddrPattern const *a, AddrPattern const *b);
+
+/* Returns 1 if no address in p can pass: each one is inside some deny[] entry
+   or, when nlimit > 0, outside every limit[] entry (a global allow list). The
+   union of several denies counts, so 10.0.0.0/24 is shadowed by 10.0.0.0/25
+   together with 10.0.0.128/25. The arrays are reordered, their elements are
+   not modified. */
+int addr_pattern_shadowed(AddrPattern const *p, AddrPattern const **deny, size_t ndeny,
+    AddrPattern const **limit, size_t nlimit);

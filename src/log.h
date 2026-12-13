@@ -13,6 +13,15 @@
 
 static int const RINETD_LOG_BUFFER_SIZE = 2048;
 
+/* Lets GCC/Clang check each call's format string against its arguments
+   (-Wformat): a mismatch reads garbage from the stack at run time, and a
+   non-literal format would be a format-string vulnerability. */
+#if defined(__GNUC__)
+#   define RINETD_PRINTF(fmt_index, first_arg) __attribute__((format(printf, fmt_index, first_arg)))
+#else
+#   define RINETD_PRINTF(fmt_index, first_arg)
+#endif
+
 /* Log event codes (defined in types.h to avoid circular includes) */
 
 /* Log message strings (indexed by log event codes) */
@@ -24,16 +33,16 @@ extern int logFormatCommon;
 extern uv_file logFd;
 
 /* Basic logging (no connection context) */
-void logError(char const *fmt, ...);
-void logWarning(char const *fmt, ...);
-void logInfo(char const *fmt, ...);
-void logDebug(char const *fmt, ...);
+void logError(char const *fmt, ...) RINETD_PRINTF(1, 2);
+void logWarning(char const *fmt, ...) RINETD_PRINTF(1, 2);
+void logInfo(char const *fmt, ...) RINETD_PRINTF(1, 2);
+void logDebug(char const *fmt, ...) RINETD_PRINTF(1, 2);
 
 /* Connection-aware logging (includes source/dest discriminators) */
-void logErrorConn(ConnectionInfo const *cnx, char const *fmt, ...);
-void logWarningConn(ConnectionInfo const *cnx, char const *fmt, ...);
-void logInfoConn(ConnectionInfo const *cnx, char const *fmt, ...);
-void logDebugConn(ConnectionInfo const *cnx, char const *fmt, ...);
+void logErrorConn(ConnectionInfo const *cnx, char const *fmt, ...) RINETD_PRINTF(2, 3);
+void logWarningConn(ConnectionInfo const *cnx, char const *fmt, ...) RINETD_PRINTF(2, 3);
+void logInfoConn(ConnectionInfo const *cnx, char const *fmt, ...) RINETD_PRINTF(2, 3);
+void logDebugConn(ConnectionInfo const *cnx, char const *fmt, ...) RINETD_PRINTF(2, 3);
 
 /* Connection event logging (to log file) */
 void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode result);

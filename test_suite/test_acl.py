@@ -302,3 +302,78 @@ class TestYamlAccess:
         failed, out = _start_fails(rinetd_path, cfg)
         assert failed, f"{name}: configuration should be rejected:\n{out}"
         assert "YAML config error" in out, out
+
+
+# =============================================================================
+# Load-time analysis: allow rules overridden by deny rules, rules without effect
+# =============================================================================
+
+class TestAclAnalysis:
+    """Deny rules always take precedence over allow rules, so a catch-all deny next to an
+    allow list locks everyone out; such a scope is a configuration error. Single rules
+    that cannot change any decision only produce a warning."""
+
+    def _conf(self, tcp_echo_server, *lines, global_lines=()):
+        port = get_free_port()
+        return create_rinetd_conf([*global_lines, f"127.0.0.1 {port} 127.0.0.1 {tcp_echo_server.actual_port}",
+                                   *lines])
+
+    @pytest.mark.parametrize("name,global_lines,lines,reason", [
+        ("catch-all deny", (), ("allow 127.0.0.1", "deny 0.0.0.0/0"), "overridden by deny 0.0.0.0/0"),
+        ("global catch-all deny", ("deny 0.0.0.0/0",), ("allow 127.0.0.1",), "overridden by global deny 0.0.0.0/0"),
+        ("outside global allow", ("allow 10.0.0.0/8",), ("allow 127.0.0.1",), "global allow rules"),
+        ("ipv6 allow, ipv4-only global allow", ("allow 10.0.0.0/8",), ("allow 2001:db8::/32",), "global allow rules"),
+        ("denies together", (), ("allow 10.0.0.0/24", "deny 10.0.0.0/25", "deny 10.0.0.128/25"), "denied"),
+        ("global scope", ("allow 10.0.0.0/8", "deny 0.0.0.0/0"), (), "global access rules"),
+    ])
+    def test_scope_admitting_nobody_rejected(self, rinetd_path, tcp_echo_server, name, global_lines, lines, reason):
+        conf = self._conf(tcp_echo_server, *lines, global_lines=global_lines)
+        failed, out = _start_fails(rinetd_path, conf)
+        assert failed, f"{name}: configuration should be rejected:\n{out}"
+        assert "no client can connect" in out and reason in out, out
+
+    def test_yaml_catch_all_deny_rejected(self, rinetd_path, tcp_echo_server, tmp_path):
+        cfg = tmp_path / "acl.yaml"
+        cfg.write_text(_yaml_rule(get_free_port(), tcp_echo_server.actual_port,
+                                  '    access:\n      allow: ["127.0.0.1"]\n      deny: ["0.0.0.0/0", "::/0"]\n'))
+        failed, out = _start_fails(rinetd_path, cfg)
+        assert failed, out
+        assert "rule 'acl': no client can connect" in out, out
+
+    def test_deny_only_rule_is_allowed(self, rinetd_path, tcp_echo_server):
+        """Denying everything without any allow rule is an explicit way to disable a rule."""
+        conf = self._conf(tcp_echo_server, "deny 0.0.0.0/0", "deny ::/0")
+        failed, out = _start_fails(rinetd_path, conf)
+        assert not failed, out
+        assert "has no effect" not in out, out
+
+    @pytest.mark.parametrize("name,global_lines,lines,warning", [
+        ("overridden allow", (), ("allow 127.0.0.1", "allow 10.0.0.0/8", "deny 10.0.0.0/8"),
+         "allow 10.0.0.0/8 has no effect: it is overridden by deny 10.0.0.0/8"),
+        ("ipv4 deny of both families", (), ("allow 127.0.0.1", "allow ::1", "deny ::/0"),
+         "allow ::1 has no effect: it is overridden by deny ::/0"),
+        ("redundant allow", (), ("allow 127.0.0.0/8", "allow 127.0.0.1"),
+         "allow 127.0.0.1 has no effect: it is already covered by allow 127.0.0.0/8"),
+        ("duplicate deny", (), ("deny 10.0.0.1", "deny 10.0.0.1"),
+         "deny 10.0.0.1 has no effect: it is already covered by deny 10.0.0.1"),
+        ("deny covered by global deny", ("deny 10.0.0.0/8",), ("deny 10.0.0.1",),
+         "already covered by global deny 10.0.0.0/8"),
+        ("unreachable deny", (), ("allow 127.0.0.1", "deny 10.0.0.1"),
+         "deny 10.0.0.1 has no effect: it matches no client admitted by the allow rules"),
+        ("deny outside global allow", ("allow 127.0.0.0/8", "deny 10.0.0.1"), (),
+         "global access rules: deny 10.0.0.1 has no effect"),
+    ])
+    def test_rule_without_effect_warns(self, rinetd_path, tcp_echo_server, name, global_lines, lines, warning):
+        conf = self._conf(tcp_echo_server, *lines, global_lines=global_lines)
+        failed, out = _start_fails(rinetd_path, conf)
+        assert not failed, f"{name}: should only warn:\n{out}"
+        assert warning in out, out
+        assert out.count("has no effect") == 1, out
+
+    def test_meaningful_rules_do_not_warn(self, rinetd_path, tcp_echo_server):
+        conf = self._conf(tcp_echo_server, "allow 127.0.0.0/8", "allow 2001:db8::/32", "deny 127.0.0.5",
+                          "deny 2001:db8:bad::/48", global_lines=("allow 127.0.0.0/8", "allow 2001:db8::/32",
+                                                                   "deny 127.0.0.9"))
+        failed, out = _start_fails(rinetd_path, conf)
+        assert not failed, out
+        assert "has no effect" not in out and "no client can connect" not in out, out

@@ -284,3 +284,73 @@ int addr_pattern_match(AddrPattern const *p, AddrPatternSubject const *subj)
         return 1;
     return (subj->addr[full] & (uint8_t)(0xff00u >> rem)) == p->addr[full];
 }
+
+int addr_pattern_contains(AddrPattern const *outer, AddrPattern const *inner)
+{
+    if (outer->is_v6 != inner->is_v6 || outer->prefix_len > inner->prefix_len)
+        return 0;
+    unsigned full = outer->prefix_len / 8u, rem = outer->prefix_len % 8u;
+    if (memcmp(inner->addr, outer->addr, full) != 0)
+        return 0;
+    return rem == 0 || (inner->addr[full] & (uint8_t)(0xff00u >> rem)) == outer->addr[full];
+}
+
+int addr_pattern_overlaps(AddrPattern const *a, AddrPattern const *b)
+{
+    return addr_pattern_contains(a, b) || addr_pattern_contains(b, a);
+}
+
+/* Moves the entries overlapping p to the front and returns their number. */
+static size_t partition_overlapping(AddrPattern const *p, AddrPattern const **v, size_t n)
+{
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (addr_pattern_overlaps(p, v[i])) {
+            AddrPattern const *t = v[k];
+            v[k++] = v[i];
+            v[i] = t;
+        }
+    }
+    return k;
+}
+
+/* Splits p only while some deny (or limit) lies strictly inside it: elsewhere
+   every address of p is treated alike. Each split adds one bit, so the depth is
+   at most 128 and an entry is examined only by its own ancestors; the work is
+   about 128 times the number of entries. Children only reorder the overlapping
+   prefix of the arrays, so the parent's view of them stays valid. */
+static int shadowed_rec(AddrPattern const *p, AddrPattern const **deny, size_t ndeny,
+    AddrPattern const **limit, size_t nlimit, int limited)
+{
+    size_t k = partition_overlapping(p, deny, ndeny);
+    for (size_t i = 0; i < k; i++)
+        if (addr_pattern_contains(deny[i], p))
+            return 1;
+
+    if (limited) {
+        nlimit = partition_overlapping(p, limit, nlimit);
+        if (nlimit == 0)
+            return 1;
+        for (size_t i = 0; i < nlimit && limited; i++)
+            if (addr_pattern_contains(limit[i], p))
+                limited = 0;
+    }
+
+    /* Some address of p is inside the limit (or there is none) and nothing denies inside p. */
+    if (k == 0)
+        return 0;
+
+    /* All k denies are strictly inside p, so p is shorter than the maximum length. */
+    AddrPattern lo = *p, hi = *p;
+    unsigned bit = p->prefix_len;
+    lo.prefix_len = hi.prefix_len = (uint8_t)(bit + 1);
+    hi.addr[bit / 8] |= (uint8_t)(0x80u >> (bit % 8));
+    return shadowed_rec(&lo, deny, k, limit, nlimit, limited)
+        && shadowed_rec(&hi, deny, k, limit, nlimit, limited);
+}
+
+int addr_pattern_shadowed(AddrPattern const *p, AddrPattern const **deny, size_t ndeny,
+    AddrPattern const **limit, size_t nlimit)
+{
+    return shadowed_rec(p, deny, ndeny, limit, nlimit, nlimit > 0);
+}

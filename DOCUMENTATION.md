@@ -469,7 +469,7 @@ deny 10.0.0.100
 
 - Per-rule allow/deny rules apply only to the preceding forwarding rule.
 - The same logic applies: if allow rules exist for a rule, connections must match at least one.
-- Allow and deny lists are checked independently: a client is rejected if it matches any deny rule, even if it also matches an allow rule. A whitelist therefore needs only allow rules; adding a catch-all `deny 0.0.0.0/0` would reject every IPv4 client, including the allowed ones.
+- Allow and deny lists are checked independently: a client is rejected if it matches any deny rule, even if it also matches an allow rule. A whitelist therefore needs only allow rules; adding a catch-all `deny 0.0.0.0/0` would reject every IPv4 client, including the allowed ones (and is refused, see below).
 
 #### YAML Format
 
@@ -514,6 +514,28 @@ Rules are evaluated in order: global allow rules first, then global deny, then p
 - YAML aliases (`*name`)
 
 Unknown keys with a single value (for example `future_option: 5`) only produce a warning.
+
+#### Rule Checks
+
+Deny rules always take precedence over allow rules, regardless of their order, and a client must pass both the global and the per-rule checks. This is the model of Apache 2.4 `<RequireAll>` with `Require not ip` and of AWS IAM ("an explicit deny wins"), not the first-match-wins order of nginx or iptables. Writing rules with first-match habits - an allow list followed by a catch-all deny - would lock everyone out, so the access rules are analysed when the configuration is loaded.
+
+It is a **configuration error** if a scope (the global rules, or the rules of one forwarding rule) has allow rules but none of them can ever admit a client, because each is covered by deny rules (of the same scope or global, also several denies together) or lies outside the global allow rules:
+
+```
+0.0.0.0 22 192.168.1.20 22
+allow 10.0.0.0/24
+deny 0.0.0.0/0        # error: no client can connect (deny always wins)
+```
+
+A forwarding rule with deny rules only (for example `deny 0.0.0.0/0` and `deny ::/0`) is accepted: that is an explicit way to disable it.
+
+A **warning** is logged for a single rule that cannot change any decision:
+
+- an allow rule covered by deny rules or outside the global allow rules, while other allow rules of the scope still work (for example `allow ::1` next to `deny ::/0`)
+- an allow or deny rule already covered by another rule of the same type in the same scope (including duplicates), or a per-rule deny covered by a global deny
+- a deny rule that matches no client admitted by the allow rules of its scope and the global allow rules (for example `allow 10.0.0.0/8` with `deny 192.168.1.1`)
+
+Note that IPv4 and IPv6 are separate: if the global allow rules contain only IPv4 prefixes, no IPv6 client can connect to any forwarding rule, and a per-rule IPv6 allow rule is reported as useless.
 
 ### Global Options
 
@@ -925,7 +947,7 @@ logfile /var/log/rinetd-uv.log
 pidfile /var/run/rinetd-uv.pid
 
 allow 10.0.0.0/24
-deny 192.168.1.100
+deny 10.0.0.100
 
 include conf.d/web-servers.conf
 include conf.d/database-servers.conf
@@ -982,10 +1004,14 @@ statusformat json         # json or text (default: json)
 statsloginterval 60       # Log summary interval, 0 to disable (default: 60)
 
 # Global access control (before any forwarding rules)
-# Patterns: exact address or CIDR prefix (no wildcards)
+# Patterns: exact address or CIDR prefix (no wildcards). If any allow rule
+# exists, only matching clients may connect to any forwarding rule; deny rules
+# always take precedence over allow rules.
 allow 192.168.2.0/24
+allow 10.0.0.0/8
 deny 192.168.2.16/28
 allow fe80::/10
+allow 2001:db8::/32
 deny 2001:db8:bad::/48
 
 # Include other configuration files

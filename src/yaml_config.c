@@ -74,9 +74,7 @@ typedef struct {
     char error_msg[256];
 } ParserContext;
 
-#if defined(__GNUC__)
-__attribute__((format(printf, 2, 3)))
-#endif
+RINETD_PRINTF(2, 3)
 static void yaml_fail(ParserContext *ctx, char const *fmt, ...)
 {
     char msg[512];

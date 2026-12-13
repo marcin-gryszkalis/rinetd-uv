@@ -151,6 +151,8 @@ static char *format_connection_id(char *buf, size_t bufsize, ConnectionInfo cons
  * Internal helper for basic logging (no connection context).
  * Consolidates duplicate code from logError/logWarning/logInfo/logDebug.
  */
+/* First argument 0: the arguments come as a va_list, so only the format itself is checked. */
+RINETD_PRINTF(3, 0)
 static void log_basic(int priority, char const *prefix, char const *fmt, va_list ap)
 {
 #if !_WIN32
@@ -172,6 +174,7 @@ static void log_basic(int priority, char const *prefix, char const *fmt, va_list
  * Internal helper for connection-aware logging.
  * Consolidates duplicate code from logErrorConn/logWarningConn/logInfoConn/logDebugConn.
  */
+RINETD_PRINTF(4, 0)
 static void log_conn(int priority, char const *prefix, ConnectionInfo const *cnx,
                      char const *fmt, va_list ap)
 {

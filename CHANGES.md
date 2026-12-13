@@ -21,7 +21,15 @@
      `access`, `access` as a list or scalar, aliases) is a configuration error with a line number;
      previously it desynchronised the parser and dropped following access rules or the whole rule list
    - `allow`/`deny` accept a single pattern as well as a list
- * documentation: examples no longer combine `allow` with a catch-all `deny "*"` (which rejected every client)
+ * access rules are analysed at configuration load (deny rules always win over allow rules)
+   - a scope (global, or one forwarding rule) whose allow rules can never admit a client - covered by deny rules,
+     also several together, or outside the global allow rules - is a configuration error; this catches the
+     nginx-style "allow X; deny all" that locks everyone out
+   - warnings for rules without effect: allow rules overridden by deny rules, rules covered by another rule
+     of the same type, deny rules matching no client admitted by the allow rules
+ * documentation: examples no longer combine `allow` with a catch-all `deny "*"` (which rejected every client);
+   the sample `rinetd-uv.conf` no longer has a forwarding rule whose allow rule lay outside the global allow rules
+ * compile-time `printf` format checking for all logging functions (fixes a `%lld`/`uint64_t` mismatch in a debug message)
  * test suite: `test_acl.py`
 
 ## Version 2.1.3 (2026-03-06)
