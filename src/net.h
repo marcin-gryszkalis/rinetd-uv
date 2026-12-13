@@ -93,14 +93,11 @@ int sameSocketAddress(struct sockaddr_storage *a, struct sockaddr_storage *b);
 int getAddrInfoWithProto(char *address, char *port, int protocol, struct addrinfo **ai);
 uint16_t getPort(struct addrinfo* ai);
 
-/* Async DNS refresh functions */
-int compareAddrinfo(struct addrinfo *a, struct addrinfo *b);
+/* Address helpers */
 const char *format_addr_ip(struct addrinfo *ai, char *buf, size_t buflen);
 int isIpAddress(const char *str);
 /* Single definition of the dns_multi_ip_proto filter, used at load time and by DNS refresh */
 int dns_proto_accepts(DnsProtoFilter filter, int family);
-int shouldEnableDnsRefresh(ServerInfo *srv);
-int startAsyncDnsResolution(ServerInfo *srv);
 
 /* Unix domain socket functions */
 #define UNIX_SOCKET_PREFIX "unix:"

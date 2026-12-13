@@ -14,13 +14,13 @@ rinetd-uv -v
 
 ## DESCRIPTION
 
-**rinetd-uv** redirects TCP or UDP connections from one IP address and port to another. **rinetd-uv** is a single-process server which handles any number of connections to the address/port pairs specified in the file `/etc/rinetd-uv.conf` (legacy format) or `/etc/rinetd-uv.yaml` (YAML format with load balancing support). Since **rinetd-uv** runs as a single process using nonblocking I/O (via libuv event loop), it is able to redirect a large number of connections without a severe impact on the machine. This makes it practical to run services on machines inside an IP masquerading firewall.
+**rinetd-uv** redirects TCP or UDP connections from one IP address and port to another. **rinetd-uv** is a single-process server which handles any number of connections to the address/port pairs specified in the YAML configuration file `/etc/rinetd-uv.yaml`. Since **rinetd-uv** runs as a single process using nonblocking I/O (via libuv event loop), it is able to redirect a large number of connections without a severe impact on the machine. This makes it practical to run services on machines inside an IP masquerading firewall.
 
 The YAML configuration format (version 2.1.0+) adds support for **load balancing** with multiple backend servers, health checking, and client affinity. See the **Configuration** section for details.
 
 ### Libuv
 
-**rinetd-uv** is a modernized implementation of the original rinetd daemon, rewritten to use the libuv event loop library. While maintaining backward compatibility with the original rinetd configuration format, rinetd-uv features a completely rewritten internal architecture.
+**rinetd-uv** is a modernized implementation of the original rinetd daemon, rewritten to use the libuv event loop library. It keeps the purpose of the original - simple, efficient port forwarding - with a completely rewritten internal architecture and, since 3.0, a YAML configuration format.
 
 ## RUN
 
@@ -32,11 +32,10 @@ The YAML configuration format (version 2.1.0+) adds support for **load balancing
 
 When no `-c` option is provided, **rinetd-uv** searches for configuration files in the following order:
 
-1. `/etc/rinetd-uv.yaml` (YAML format with load balancing support)
-2. `/etc/rinetd-uv.yml` (YAML format)
-3. `/etc/rinetd-uv.conf` (legacy format)
+1. `/etc/rinetd-uv.yaml`
+2. `/etc/rinetd-uv.yml`
 
-The first file found is used. YAML configuration files enable load balancing features. Use the `-c` option to specify an alternate configuration file.
+The first file found is used. Use the `-c` option to specify an alternate configuration file. If only a pre-3.0 `/etc/rinetd-uv.conf` exists, **rinetd-uv** exits with a message explaining how to convert it (see **CONFIGURATION**).
 
 ### Run with Docker
 
@@ -55,7 +54,7 @@ docker run \
    --ulimit nofile=65000 \
    --publish 127.0.0.1:8080:8080 \
    --publish 127.0.0.1:53535:53535/udp \
-   --volume ./rinetd-uv.conf:/etc/rinetd-uv.conf:ro \
+   --volume ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro \
    marcingryszkalis/rinetd-uv
 ```
 
@@ -72,7 +71,7 @@ docker run \
     --ulimit nofile=65000 \
     --publish 127.0.0.1:8080:8080 \
     --publish 127.0.0.1:53535:53535/udp \
-    --volume ./rinetd-uv.conf:/etc/rinetd-uv.conf:ro \
+    --volume ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro \
     rinetd-uv
 ```
 
@@ -95,18 +94,15 @@ docker run \
 
 ## CONFIGURATION
 
-**rinetd-uv** supports two configuration formats:
+The configuration is a YAML file (`.yaml` / `.yml`) with an optional `global` section (settings and global access rules), a `rules` list (forwarding rules) and an optional `include` list (more files with rules, see **Include**).
 
-- **Legacy format** (`.conf`) - the original space-delimited format, compatible with the original rinetd. Simple and easy to use for basic forwarding rules.
-- **YAML format** (`.yaml` / `.yml`, version 2.1.0+) - a structured format that adds support for load balancing with multiple backends, health checking, weighted distribution, and client affinity.
-
-The format is detected automatically by file extension. Both formats support the same core features (forwarding rules, access control, global options). Load balancing is available only in YAML format, while the `include` directive is available only in the legacy format.
-
-A Python conversion script is provided to migrate legacy configurations to YAML:
+**Migrating from versions before 3.0.** The line-based format of the original **rinetd** (`/etc/rinetd-uv.conf`) is no longer supported: **rinetd-uv** refuses to start with a `.conf` file and names the conversion tool. Convert the file with:
 
 ```bash
 python3 tools/conf2yaml.py /etc/rinetd-uv.conf > /etc/rinetd-uv.yaml
 ```
+
+The converter expands `include` directives into the output, keeps the old behaviour of multi-IP host names (`dns_multi_ip_expand: false` unless the file enabled it) and stops with an error, listing file and line, for every line it cannot convert. Review the result before use: allow/deny patterns with the `*` and `?` wildcards, which 3.0 no longer accepts, are copied as they are and must be rewritten as CIDR prefixes (**rinetd-uv** prints the replacement, see **Access Rules**).
 
 ### Forwarding Rules
 
@@ -114,36 +110,18 @@ Forwarding rules define how **rinetd-uv** redirects connections from one address
 
 Both IP addresses and hostnames are accepted, including IPv6. Service names (as defined in `/etc/services`) can be used instead of port numbers.
 
-#### Legacy Format
-
-```
-bindaddress bindport connectaddress connectport [options...]
-```
-
-For example:
-
-```
-206.125.69.81 80  10.1.1.2 80
-```
-
-Would redirect all connections to port 80 of the "real" IP address 206.125.69.81, which could be a virtual interface, through **rinetd-uv** to port 80 of the address 10.1.1.2, which would typically be a machine on the inside of a firewall which has no direct routing to the outside world.
-
-Although responding on individual interfaces rather than on all interfaces is one of **rinetd-uv**'s primary features, sometimes it is preferable to respond on all IP addresses that belong to the server. In this situation, the special IP address `0.0.0.0` can be used:
-
-```
-0.0.0.0 23  10.1.1.2 23
-```
-
-#### YAML Format
-
-In YAML, each forwarding rule is an entry in the `rules` list with a unique `name`, a `bind` address, and a `connect` destination:
+Each forwarding rule is an entry in the `rules` list with a unique `name`, a `bind` address, and a `connect` destination:
 
 ```yaml
 rules:
   - name: web-forward
-    bind: "0.0.0.0:80/tcp"
+    bind: "192.0.2.1:80/tcp"
     connect: "10.1.1.2:80"
 ```
+
+This redirects all connections to port 80 of the "real" IP address 192.0.2.1, which could be a virtual interface, through **rinetd-uv** to port 80 of the address 10.1.1.2, which would typically be a machine on the inside of a firewall which has no direct routing to the outside world.
+
+Although responding on individual interfaces rather than on all interfaces is one of **rinetd-uv**'s primary features, sometimes it is preferable to respond on all IP addresses that belong to the server. In this situation, the special address `0.0.0.0` (or `[::]` for IPv6) can be used, as in `bind: "0.0.0.0:23/tcp"`.
 
 The `bind` field can be a single address or a list (for fan-in from multiple listeners):
 
@@ -175,13 +153,6 @@ See the **Load Balancing** section for details on multi-backend configuration.
 
 Ports default to TCP. To specify the protocol, append `/udp` or `/tcp` to the port number:
 
-**Legacy format:**
-```
-206.125.69.81 80/tcp  10.1.1.2 8000/tcp
-0.0.0.0 53/udp  8.8.8.8 53/udp
-```
-
-**YAML format:**
 ```yaml
 rules:
   - name: dns-forward
@@ -208,19 +179,6 @@ unix:@name              # Abstract namespace socket (Linux only)
 
 No port number is required for Unix socket addresses.
 
-**Legacy format examples:**
-```
-# TCP to Unix - Docker socket proxy
-0.0.0.0 2375/tcp unix:/var/run/docker.sock
-
-# Unix to TCP forwarding with restricted permissions
-unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
-
-# Abstract namespace socket (Linux only)
-0.0.0.0 9999/tcp unix:@myservice
-```
-
-**YAML format examples:**
 ```yaml
 rules:
   - name: docker-proxy
@@ -242,7 +200,7 @@ rules:
 
 **Security considerations:**
 
-1. **Filesystem permissions**: By default, the socket file permissions are determined by the process umask. Use `[mode=0660]` (legacy) or `mode: "0660"` (YAML) to set explicit permissions.
+1. **Filesystem permissions**: By default, the socket file permissions are determined by the process umask. Use `mode: "0660"` to set explicit permissions.
 2. **Abstract sockets**: Accessible by any process in the same network namespace - use with caution. The `mode` option has no effect on abstract sockets.
 3. **Socket cleanup**: Filesystem sockets are automatically removed on shutdown and before bind.
 
@@ -258,20 +216,12 @@ rules:
 
 Per-rule options modify the behavior of individual forwarding rules.
 
-**Legacy format** uses square brackets after the rule: `[option=value,option2=value2]`
-
-**YAML format** uses rule-level keys or per-backend keys.
+Options are rule-level keys or per-backend keys (in the `connect` list).
 
 ##### UDP Timeout
 
 Since UDP is a connectionless protocol, a timeout is necessary or forwarding connections may accumulate with time and exhaust resources. By default, if no data is sent or received on a UDP connection for 10 seconds, the other connection is closed.
 
-**Legacy format:**
-```
-0.0.0.0 8000/udp  10.1.1.2 53/udp  [timeout=3600]
-```
-
-**YAML format:**
 ```yaml
 rules:
   - name: dns-forward
@@ -280,18 +230,12 @@ rules:
     timeout: 3600
 ```
 
-**Note:** rinetd-uv limits UDP connections to 5000 concurrent outgoing connections per forwarding rule (configurable via `max-udp-connections`) to prevent file descriptor exhaustion. When this limit is reached, the oldest (least recently used) connection is automatically closed to make room for new connections.
+**Note:** rinetd-uv limits UDP connections to 5000 concurrent outgoing connections per forwarding rule (configurable via `max_udp_connections`) to prevent file descriptor exhaustion. When this limit is reached, the oldest (least recently used) connection is automatically closed to make room for new connections.
 
 ##### Source Address
 
 A forwarding rule option allows binding to a specific local address when sending data to the other end.
 
-**Legacy format:**
-```
-192.168.1.1 80  10.1.1.127 80  [src=10.1.1.2]
-```
-
-**YAML format:**
 ```yaml
 rules:
   - name: web-forward
@@ -307,12 +251,6 @@ Assuming the local host has two IP addresses, 10.1.1.1 and 10.1.1.2, this rule e
 
 TCP keepalive is enabled by default for all TCP connections to detect dead connections. To disable it for a specific forwarding rule:
 
-**Legacy format:**
-```
-192.168.1.1 80/tcp  10.1.1.127 80/tcp  [keepalive=off]
-```
-
-**YAML format:**
 ```yaml
 rules:
   - name: web-forward
@@ -325,7 +263,7 @@ When enabled, keepalive probes are sent after 60 seconds of inactivity.
 
 ##### Backend Connect Timeout
 
-By default, TCP backend connections rely on the OS timeout (typically 75-127 seconds on Linux). The `connect-timeout` option sets an application-level timeout for backend TCP connect attempts, allowing faster failure detection.
+By default, TCP backend connections rely on the OS timeout (typically 75-127 seconds on Linux). The `connect_timeout` option sets an application-level timeout for backend TCP connect attempts, allowing faster failure detection.
 
 This applies to TCP backend connections only. Unix domain socket connections are instantaneous and do not use the timer.
 
@@ -333,15 +271,6 @@ A value of 0 (the default) means no application timeout — the OS default is us
 
 The timeout can be set globally and overridden per-rule:
 
-**Legacy format:**
-```
-connect-timeout 10
-
-0.0.0.0 8080/tcp  10.1.1.127 80/tcp
-0.0.0.0 8081/tcp  10.1.1.128 80/tcp  [connect-timeout=5]
-```
-
-**YAML format:**
 ```yaml
 global:
   connect_timeout: 10
@@ -357,15 +286,9 @@ rules:
 
 For forwarding rules with backend hostnames (not IP addresses), **rinetd-uv** can automatically re-resolve DNS hostnames at configurable intervals. This ensures that if a backend's IP address changes, new connections will use the updated address.
 
-The global default is set via `dns-refresh` / `dns_refresh` (see **Global Options**). Per-rule overrides:
+The global default is set via `dns_refresh` (see **Global Options**). Per-rule overrides:
 
-**Legacy format:**
-```
-0.0.0.0 8080/tcp backend.example.com 80 [dns-refresh=300]
-0.0.0.0 8081/tcp backend2.example.com 80 [dns-refresh=0]
-```
-
-**YAML format** (per backend, or per rule as the default for its backends):
+Per backend, or per rule as the default for its backends:
 ```yaml
 rules:
   - name: web-forward
@@ -393,12 +316,6 @@ In YAML the interval of a backend is its own `dns_refresh`, else the rule's `dns
 
 Set explicit file permissions for Unix domain socket files:
 
-**Legacy format:**
-```
-unix:/var/run/restricted.sock 192.168.1.100 8080/tcp [mode=0660]
-```
-
-**YAML format:**
 ```yaml
 rules:
   - name: restricted-proxy
@@ -442,41 +359,11 @@ The following are rejected when the configuration is loaded:
 | `fe80:*` | `fe80::/16` (or the link-local prefix `fe80::/10`) |
 | `192.168.2.1?` | `192.168.2.10`-`19` is not a single prefix: `192.168.2.10/31`, `192.168.2.12/30`, `192.168.2.16/30` |
 
-**IPv4 clients of IPv6 listeners.** A listener bound to `::` normally also accepts IPv4 connections (dual-stack), and the system reports such clients as IPv4-mapped addresses (`::ffff:192.0.2.1`). They are matched as the IPv4 client they are, so `deny 192.0.2.0/24` applies on a `::` listener too, while IPv6 patterns such as `::/0` do not cover them. A pattern written as an IPv4-mapped address (`::ffff:192.0.2.1`, `::ffff:192.0.2.0/120`) is the same as its IPv4 form.
+**IPv4 clients of IPv6 listeners.** A listener bound to `::` normally also accepts IPv4 connections (dual-stack), and the system reports such clients as IPv4-mapped addresses (`::ffff:192.0.2.1`). They are matched as the IPv4 client they are, so a deny rule for `192.0.2.0/24` applies on a `::` listener too, while IPv6 patterns such as `::/0` do not cover them. A pattern written as an IPv4-mapped address (`::ffff:192.0.2.1`, `::ffff:192.0.2.0/120`) is the same as its IPv4 form.
 
-#### Legacy Format
+#### Global and Per-Rule Rules
 
-In the legacy configuration format, allow and deny rules can be **global** or **per-rule** depending on their position in the configuration file.
-
-**Global rules** appear before the first forwarding rule:
-
-```
-# Global access control (before any forwarding rules)
-allow 192.168.2.0/24
-deny 192.168.2.10
-
-# Forwarding rules follow
-0.0.0.0 80/tcp 192.168.1.10 8080/tcp
-```
-
-- If at least one global allow rule exists, connections not matching any global allow rule are rejected.
-- If a connection matches any global deny rule, it is rejected.
-
-**Per-rule access control** appears after a specific forwarding rule:
-
-```
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-deny 10.0.0.100
-```
-
-- Per-rule allow/deny rules apply only to the preceding forwarding rule.
-- The same logic applies: if allow rules exist for a rule, connections must match at least one.
-- Allow and deny lists are checked independently: a client is rejected if it matches any deny rule, even if it also matches an allow rule. A whitelist therefore needs only allow rules; adding a catch-all `deny 0.0.0.0/0` would reject every IPv4 client, including the allowed ones (and is refused, see below).
-
-#### YAML Format
-
-In YAML, access control can be **global** (under `global.access`) or **per-rule** (under `rules[].access`).
+Access control can be **global** (under `global.access`) or **per-rule** (under `rules[].access`).
 
 **Global access rules** apply to all forwarding rules:
 
@@ -489,6 +376,9 @@ global:
     deny:
       - "192.168.1.100"
 ```
+
+- If at least one global allow rule exists, connections not matching any global allow rule are rejected.
+- If a connection matches any global deny rule, it is rejected.
 
 **Per-rule access control** applies only to a specific rule:
 
@@ -506,7 +396,10 @@ rules:
         - "192.168.1.100"
 ```
 
-Rules are evaluated in order: global allow rules first, then global deny, then per-rule allow, then per-rule deny. The semantics are identical to the legacy format.
+- The same logic applies: if allow rules exist for a rule, connections must match at least one.
+- Allow and deny lists are checked independently: a client is rejected if it matches any deny rule, even if it also matches an allow rule. A whitelist therefore needs only allow rules; adding a catch-all deny of `0.0.0.0/0` would reject every IPv4 client, including the allowed ones (and is refused, see below).
+
+Rules are evaluated in order: global allow rules first, then global deny, then per-rule allow, then per-rule deny.
 
 `allow` and `deny` take a list or a single pattern (`deny: "192.168.1.100"`). Because a mistake in this part of the configuration could silently remove a restriction, the YAML structure is validated strictly; each of the following is a configuration error reported with its line number:
 
@@ -524,17 +417,21 @@ Deny rules always take precedence over allow rules, regardless of their order, a
 
 It is a **configuration error** if a scope (the global rules, or the rules of one forwarding rule) has allow rules but none of them can ever admit a client, because each is covered by deny rules (of the same scope or global, also several denies together) or lies outside the global allow rules:
 
-```
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-deny 0.0.0.0/0        # error: no client can connect (deny always wins)
+```yaml
+rules:
+  - name: ssh
+    bind: "0.0.0.0:22/tcp"
+    connect: "192.168.1.20:22"
+    access:
+      allow: ["10.0.0.0/24"]
+      deny: ["0.0.0.0/0"]     # error: no client can connect (deny always wins)
 ```
 
-A forwarding rule with deny rules only (for example `deny 0.0.0.0/0` and `deny ::/0`) is accepted: that is an explicit way to disable it.
+A forwarding rule with deny rules only (for example `deny: ["0.0.0.0/0", "::/0"]`) is accepted: that is an explicit way to disable it.
 
 A **warning** is logged for a single rule that cannot change any decision:
 
-- an allow rule covered by deny rules or outside the global allow rules, while other allow rules of the scope still work (for example `allow ::1` next to `deny ::/0`)
+- an allow rule covered by deny rules or outside the global allow rules, while other allow rules of the scope still work (for example an allow of `::1` next to a deny of `::/0`)
 - an allow or deny rule already covered by another rule of the same type in the same scope (including duplicates), or a per-rule deny covered by a global deny
 - a deny rule that matches no client admitted by the allow rules of its scope and the global allow rules (for example `allow 10.0.0.0/8` with `deny 192.168.1.1`)
 
@@ -544,42 +441,42 @@ Note that IPv4 and IPv6 are separate: if the global allow rules contain only IPv
 
 Global options configure server-wide behavior. All settings are optional and have sensible defaults.
 
-| Legacy name | YAML name | Default | Description |
-|-------------|-----------|---------|-------------|
-| `logfile` | `log_file` | (none) | Path to log file |
-| `logcommon` | `log_common` | false | Use Apache-style common log format |
-| `pidfile` | `pid_file` | /var/run/rinetd-uv.pid | Path to PID file |
-| `buffersize` | `buffer_size` | 65536 | I/O buffer size in bytes (1024-1048576) |
-| `dns-refresh` | `dns_refresh` | 600 | Default DNS refresh interval in seconds (0 = disabled) |
-| (N/A) | `dns_multi_ip_expand` | true | Expand backends when DNS returns multiple IPs (YAML only) |
-| (N/A) | `dns_multi_ip_proto` | ipv4 | Protocol filter for DNS expansion: `ipv4`, `ipv6`, or `any` (YAML only) |
-| `connect-timeout` | `connect_timeout` | 0 | Backend TCP connect timeout in seconds (0 = OS default, max 86400) |
-| `pool-min-free` | `pool_min_free` | 64 | Minimum pooled buffers (0-10000) |
-| `pool-max-free` | `pool_max_free` | 1024 | Maximum pooled buffers (1-100000) |
-| `pool-trim-delay` | `pool_trim_delay` | 60000 | Pool trim delay in milliseconds (100-300000) |
-| `listen-backlog` | `listen_backlog` | 128 | TCP listen backlog (1-65535) |
-| `max-udp-connections` | `max_udp_connections` | 5000 | Max UDP connections per rule (1-1000000) |
-| (N/A) | `status.enabled` | false | Enable status file writing (YAML only) |
-| `statusfile` | `status.file` | (none) | Path to status file |
-| `statusinterval` | `status.interval` | 30 | Status file write interval in seconds |
-| `statusformat` | `status.format` | json | Status file format: `json` or `text` |
-| `statsloginterval` | `stats_log_interval` | 60 | Log summary interval in seconds (0 = disabled) |
+| Name | Default | Description |
+|------|---------|-------------|
+| `log_file` | (none) | Path to log file |
+| `log_common` | false | Use Apache-style common log format |
+| `pid_file` | /var/run/rinetd-uv.pid | Path to PID file |
+| `buffer_size` | 65536 | I/O buffer size in bytes (1024-1048576) |
+| `dns_refresh` | 600 | Default DNS refresh interval in seconds (0 = disabled) |
+| `dns_multi_ip_expand` | true | Expand backends when DNS returns multiple IPs |
+| `dns_multi_ip_proto` | ipv4 | Protocol filter for DNS expansion: `ipv4`, `ipv6`, or `any` |
+| `connect_timeout` | 0 | Backend TCP connect timeout in seconds (0 = OS default, max 86400) |
+| `pool_min_free` | 64 | Minimum pooled buffers (0-10000) |
+| `pool_max_free` | 1024 | Maximum pooled buffers (1-100000) |
+| `pool_trim_delay` | 60000 | Pool trim delay in milliseconds (100-300000) |
+| `listen_backlog` | 128 | TCP listen backlog (1-65535) |
+| `max_udp_connections` | 5000 | Max UDP connections per rule (1-1000000) |
+| `status.enabled` | false | Enable status file writing |
+| `status.file` | (none) | Path to status file |
+| `status.interval` | 30 | Status file write interval in seconds |
+| `status.format` | json | Status file format: `json` or `text` |
+| `stats_log_interval` | 60 | Log summary interval in seconds (0 = disabled) |
 
 #### Buffer Size
 
 The buffer size used for I/O operations can be configured globally. This affects memory usage and performance characteristics.
 
-If it's expected that large UDP datagrams are to be processed make sure that `buffersize` is large enough to fit whole datagram (theoretical maximum datagram size is 64KB). Note that on FreeBSD it is required to set sysctl `net.inet.udp.maxdgram=65535` because default value is 9216 on modern versions.
+If it's expected that large UDP datagrams are to be processed make sure that `buffer_size` is large enough to fit whole datagram (theoretical maximum datagram size is 64KB). Note that on FreeBSD it is required to set sysctl `net.inet.udp.maxdgram=65535` because default value is 9216 on modern versions.
 
 **Recommendations:**
-- **DNS proxy (small packets):** `buffersize 4096` - Reduces memory usage (standard DNS packets are limited to 512 bytes but EDNS0 extension allows up to 4KB)
-- **HTTP proxy (medium packets):** `buffersize 32768` - Balanced performance
-- **High throughput:** `buffersize 131072` - Maximum performance (if memory allows)
-- **Memory-constrained systems:** `buffersize 4096` - Minimum practical size
+- **DNS proxy (small packets):** `buffer_size: 4096` - Reduces memory usage (standard DNS packets are limited to 512 bytes but EDNS0 extension allows up to 4KB)
+- **HTTP proxy (medium packets):** `buffer_size: 32768` - Balanced performance
+- **High throughput:** `buffer_size: 131072` - Maximum performance (if memory allows)
+- **Memory-constrained systems:** `buffer_size: 4096` - Minimum practical size
 
 The buffer size multiplied by the number of concurrent connections determines total memory usage. For example, with 1000 concurrent connections:
-- `buffersize 4096`: ~4 MB memory
-- `buffersize 65536`: ~64 MB memory
+- `buffer_size: 4096`: ~4 MB memory
+- `buffer_size: 65536`: ~64 MB memory
 
 #### Buffer Pool
 
@@ -587,15 +484,15 @@ The buffer size multiplied by the number of concurrent connections determines to
 
 **Memory behavior:**
 - When traffic starts, buffers are allocated from the pool (or via `malloc()` if the pool is empty)
-- When traffic ends, buffers are returned to the pool up to `pool-max-free`
-- If the pool remains oversized for `pool-trim-delay` milliseconds, excess buffers are freed
-- Pool warming pre-allocates `pool-min-free` buffers at startup for consistent initial performance
+- When traffic ends, buffers are returned to the pool up to `pool_max_free`
+- If the pool remains oversized for `pool_trim_delay` milliseconds, excess buffers are freed
+- Pool warming pre-allocates `pool_min_free` buffers at startup for consistent initial performance
 
 **Recommendations:**
-- **Low traffic servers:** `pool-min-free 16` `pool-max-free 128` - Reduces idle memory usage
-- **Burst traffic servers:** `pool-min-free 64` `pool-max-free 2048` - Handles bursts without thrashing
-- **High traffic servers:** `pool-min-free 256` `pool-max-free 4096` - Pre-allocated capacity for sustained load
-- **Memory-constrained:** `pool-max-free 64` `pool-trim-delay 10000` - Aggressive memory reclamation
+- **Low traffic servers:** `pool_min_free: 16` `pool_max_free: 128` - Reduces idle memory usage
+- **Burst traffic servers:** `pool_min_free: 64` `pool_max_free: 2048` - Handles bursts without thrashing
+- **High traffic servers:** `pool_min_free: 256` `pool_max_free: 4096` - Pre-allocated capacity for sustained load
+- **Memory-constrained:** `pool_max_free: 64` `pool_trim_delay: 10000` - Aggressive memory reclamation
 
 #### DNS Configuration
 
@@ -605,7 +502,7 @@ The global DNS refresh interval sets the default for all forwarding rules with b
 
 The `dns_multi_ip_expand` option enables automatic backend creation when a DNS name resolves to multiple IP addresses. When enabled (the default), rinetd creates separate backend entries for each IP address, allowing automatic load balancing without explicit configuration.
 
-**YAML format only.** Load balancing needs the multi-backend rules of the YAML format; a legacy rule has a single destination and uses the first address a name resolves to. In a legacy file `dns-multi-ip-expand on` is a configuration error (`off` is accepted) and `dns-multi-ip-proto` is ignored with a warning; versions before 3.0 accepted both silently without effect. To use multi-IP load balancing, convert the file with `tools/conf2yaml.py`, which carries both settings over.
+Configurations converted from the pre-3.0 format with `tools/conf2yaml.py` get `dns_multi_ip_expand: false` unless the old file enabled it, because the old format never expanded names.
 
 ```yaml
 global:
@@ -635,7 +532,7 @@ While `dns_multi_ip_expand` is enabled, the filter applies to every backend host
 When a backend's DNS name resolves to multiple IPs:
 - If `dns_multi_ip_expand` is enabled: rinetd creates separate backends named `hostname[0]`, `hostname[1]`, etc., each pointing to one IP address (filtered by protocol)
 - If enabled but only one address passes the filter: that address is used, as a single backend
-- If disabled: only the first resolved IP (of either family) is used (legacy behavior)
+- If disabled: only the first resolved IP (of either family) is used
 
 **Dynamic updates (YAML):** When DNS refresh occurs and the resolved IPs change:
 - IPs no longer in DNS are removed: their backend gets no new connections, existing connections drain (the status file shows it with `"dns_removed": true`). Unlike an unhealthy backend, a removed one is never used as a fail-open fallback.
@@ -666,7 +563,7 @@ The maximum number of concurrent UDP connections (backend sockets) per forwardin
 
 **rinetd-uv** is able to produce a log file in either of two formats: tab-delimited and web server-style "common log format".
 
-By default, **rinetd-uv** does not produce a log file. To activate logging, set the `logfile` / `log_file` option. By default, **rinetd-uv** logs in a simple tab-delimited format containing the following information:
+By default, **rinetd-uv** does not produce a log file. To activate logging, set the `log_file` option. By default, **rinetd-uv** logs in a simple tab-delimited format containing the following information:
 
 - Date and time
 - Client address
@@ -678,22 +575,13 @@ By default, **rinetd-uv** does not produce a log file. To activate logging, set 
 - Bytes sent to client
 - Result message
 
-To activate web server-style "common log format" logging, enable `logcommon` / `log_common`.
+A connection refused by the access rules never reaches a backend, so its entry names the forwarding rule instead: the forwarded-to host is the rule `name` and the port is `0`. In that field whitespace, control and non-ASCII characters, `/`, `"` and `\` are replaced with `_`, so a rule name cannot break the log format.
+
+To activate web server-style "common log format" logging, enable `log_common`.
 
 #### Status Reporting
 
 **rinetd-uv** can periodically write a status file containing runtime statistics, useful for monitoring and debugging.
-
-**Legacy format configuration:**
-
-```
-statusfile /var/log/rinetd-uv_status.json
-statusinterval 30
-statusformat json
-statsloginterval 60
-```
-
-**YAML format configuration:**
 
 ```yaml
 global:
@@ -908,138 +796,56 @@ Each backend in a YAML `connect` list supports these options:
 | `dns_refresh` | integer | rule's `dns_refresh`, else global | DNS refresh interval in seconds (0 = disabled) |
 | `src` | string | (none) | Source address for outgoing connections |
 
-### Include Directive (legacy format only)
+### Include
 
-Configuration files can include other configuration files using the `include` directive. This allows splitting large configurations into multiple files for better organization and maintainability.
+The main configuration file can pull forwarding rules from other files with a top-level `include` key. This allows splitting a large configuration, or letting packages and tools drop rule files into a directory.
 
-```
-include pattern
-```
+```yaml
+global:
+  log_file: /var/log/rinetd-uv.log
+  access:
+    allow: ["10.0.0.0/8"]
 
-The `pattern` can be:
-- **Single file**: `include servers.conf`
-- **Wildcard pattern**: `include conf.d/*.conf`
-- **Absolute path**: `include /etc/rinetd-uv/servers.conf`
-- **Relative path**: Resolved relative to the current config file's directory
+include:
+  - "/etc/rinetd-uv.d/*.yaml"
+  - "extra/database.yaml"
 
-**Features:**
-
-- **Wildcard Support**: Use glob patterns like `*.conf` or `server-*.conf` to include multiple files
-- **Nested Includes**: Included files can include other files (up to 10 levels deep)
-- **Circular Detection**: Automatically prevents circular includes
-- **Depth Limit**: Maximum include depth is 10 levels to prevent infinite recursion
-- **Optional Includes**: If a pattern matches no files, a warning is logged but parsing continues
-- **Sorted Loading**: When using wildcards, files are loaded in alphabetical order
-
-**Examples:**
-
-```
-# Include a single file
-include /etc/rinetd-uv.d/database-servers.conf
-
-# Include all .conf files from a directory
-include /etc/rinetd-uv.d/*.conf
-
-# Organized configuration structure
-logfile /var/log/rinetd-uv.log
-pidfile /var/run/rinetd-uv.pid
-
-allow 10.0.0.0/24
-deny 10.0.0.100
-
-include conf.d/web-servers.conf
-include conf.d/database-servers.conf
-include conf.d/dns-servers.conf
+rules:
+  - name: web
+    bind: "0.0.0.0:80/tcp"
+    connect: "10.1.1.10:8080"
 ```
 
-**Error handling:**
+An included file has the same structure, but may contain **only** a `rules` list:
 
-- **No matches**: If a pattern matches no files, a warning is logged and parsing continues
-- **Circular includes**: Detected and causes immediate error
-- **Maximum depth exceeded**: More than 10 levels of nesting causes an error
-- **File not found**: Individual file errors cause immediate failure
-- **Permission denied**: Causes immediate error
+```yaml
+# /etc/rinetd-uv.d/10-dns.yaml
+rules:
+  - name: dns
+    bind: "0.0.0.0:53/udp"
+    connect: "10.1.1.53:53/udp"
+    access:
+      allow: ["10.0.0.0/24"]
+```
+
+**Behavior:**
+
+- `include` takes one pattern or a list of patterns. Relative patterns are resolved against the directory of the main configuration file, not the working directory.
+- Wildcards (`*`, `?`, `[...]`) are expanded; the matching files of each pattern are read in alphabetical order. Directories matched by a wildcard are skipped.
+- A wildcard pattern that matches nothing only logs a warning (an empty drop-in directory is normal); a pattern without wildcards that matches nothing is an error.
+- Rules from included files are added after the rules of the main file. Rule names must be unique across all files, and the usual checks (duplicate bind addresses, access rule analysis) cover all files together.
+- Included files are re-read on SIGHUP, so a file added to an included directory becomes active with the next reload.
+
+**Restrictions** (each is a configuration error):
+
+- An included file may not contain `global`, `include` or any other top-level key than `rules`. Global settings and the global access rules - which apply to every forwarding rule - stay in the main file, where they are reviewed in one place; an included file cannot loosen them.
+- Includes do not nest, and no file may be read twice (two patterns matching the same file, or a pattern matching the main file).
+- At most 1024 files can be included.
 
 ## EXAMPLE CONFIGURATION
 
-### Legacy Format
-
-```
-# rinetd-uv.conf - example configuration
-
-# Logging
-logfile /var/log/rinetd-uv.log
-# logcommon  # Use Apache-style logging (default: off)
-
-# PID file (default: /var/run/rinetd-uv.pid)
-pidfile /var/run/rinetd-uv.pid
-
-# Buffer size (1024-1048576, default: 65536)
-buffersize 65536
-
-# Buffer pool configuration
-pool-min-free 64          # Min buffers to keep (0-10000, default: 64)
-pool-max-free 1024        # Max buffers before trimming (1-100000, default: 1024)
-pool-trim-delay 60000     # Trim delay in milliseconds (100-300000, default: 60000)
-
-# DNS refresh interval (default: 600 seconds = 10 minutes)
-dns-refresh 600
-
-# DNS multi-IP load balancing (dns-multi-ip-expand) is available only in the
-# YAML format; convert this file with tools/conf2yaml.py to use it.
-
-# Listen backlog (1-65535, default: 128)
-listen-backlog 128
-
-# Maximum UDP connections per forwarding rule (1-1000000, default: 5000)
-max-udp-connections 5000
-
-# Status reporting
-statusfile /var/log/rinetd-uv_status.json
-statusinterval 30         # Write interval in seconds (default: 30)
-statusformat json         # json or text (default: json)
-statsloginterval 60       # Log summary interval, 0 to disable (default: 60)
-
-# Global access control (before any forwarding rules)
-# Patterns: exact address or CIDR prefix (no wildcards). If any allow rule
-# exists, only matching clients may connect to any forwarding rule; deny rules
-# always take precedence over allow rules.
-allow 192.168.2.0/24
-allow 10.0.0.0/8
-deny 192.168.2.16/28
-allow fe80::/10
-allow 2001:db8::/32
-deny 2001:db8:bad::/48
-
-# Include other configuration files
-include /etc/rinetd-uv.d/*.conf
-# include conf.d/servers.conf
-
-# TCP forwarding examples
-# Format: bindaddress bindport connectaddress connectport [options]
-# Options: [timeout=N,src=address,keepalive=on/off,dns-refresh=N,mode=octal]
-0.0.0.0 80/tcp 192.168.1.10 8080/tcp
-192.168.0.1 https server.example.com 8443 [src=192.168.1.1]
-0.0.0.0 444 api.example.com 444 [dns-refresh=60]
-:: http ipv6.google.com http
-
-# UDP forwarding example
-0.0.0.0 53/udp 8.8.8.8 53/udp [timeout=30]
-
-# Unix domain socket forwarding examples
-0.0.0.0 2375/tcp unix:/var/run/docker.sock
-unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
-
-# Per-rule access control (applies to preceding forwarding rule)
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-
-```
-
-### YAML Format
-
 ```yaml
-# rinetd-uv.yaml - example configuration with load balancing
+# rinetd-uv.yaml - example configuration
 
 global:
   # Logging
@@ -1059,7 +865,7 @@ global:
 
   # DNS configuration
   dns_refresh: 600          # DNS refresh interval in seconds (default: 600)
-  dns_multi_ip_expand: true # Expand multi-IP DNS to backends (default: true for YAML)
+  dns_multi_ip_expand: true # Expand multi-IP DNS to backends (default: true)
   dns_multi_ip_proto: ipv4  # ipv4, ipv6, or any (default: ipv4)
 
   # Network settings
@@ -1082,8 +888,12 @@ global:
     deny:
       - "192.168.1.100"
 
+# More rule files (may contain only 'rules'); a missing directory only warns
+include:
+  - "/etc/rinetd-uv.d/*.yaml"
+
 rules:
-  # Simple 1:1 forwarding (equivalent to legacy format)
+  # Simple 1:1 forwarding
   - name: simple-forward
     bind: "0.0.0.0:80/tcp"
     connect: "192.168.1.10:8080"
@@ -1164,16 +974,17 @@ killall -HUP rinetd-uv
 
 The server redirected to is not able to identify the host the client really came from. This cannot be corrected; however, the log produced by **rinetd-uv** provides a way to obtain this information.
 
-Two rules with the same effective source ip/port and different destination ip/port are not allowed. With YAML config file problem will be recognized on parsing stage, with legacy config you'll get "Address already in use" or similar error. Note that `0.0.0.0` (IPv4) and `::` (IPv6) effectively mean the same (both would bind to "any" address). Checking may also fail on edge cases like unix: sockets accessed via symlink.
+Two rules with the same effective source ip/port and different destination ip/port are not allowed. Such a configuration is rejected when it is loaded. Note that `0.0.0.0` (IPv4) and `::` (IPv6) effectively mean the same (both would bind to "any" address). Checking may also fail on edge cases like unix: sockets accessed via symlink.
 
 **rinetd-uv** does not implement backpressure (flow control) between the client and backend connections. If one endpoint sends data faster than the other endpoint can receive it, the data waiting to be forwarded will queue up in memory. In extreme cases (e.g., a fast sender paired with a very slow or stalled receiver), this can lead to unbounded memory growth. This is generally not a problem for well-behaved clients and backends, but could be exploited in adversarial scenarios where an attacker deliberately sends data rapidly while receiving slowly.
 
 ### Incompatibilities
 
-**rinetd-uv** was meant as drop-in replacement for **rinetd**, although there are some differences
+**rinetd-uv** started as a drop-in replacement for **rinetd**; since 3.0 it is not one any more:
 
+- since 3.0 the configuration is YAML only; the line-based format of the original **rinetd** is rejected at startup (convert it with `tools/conf2yaml.py`, see **CONFIGURATION**)
 - logging format and behavior changed slightly: date is in the iso8601 format (yyyy-mm-ddThh:mm:ss+tz:tz), for every connection 2 lines are logged - one with 'open' result and one with 'done-' result (this entry contains valid values for transferred data sizes)
-- `pidlogfile` option was renamed to `pidfile`
+- the `pidlogfile` option became `pid_file`
 - since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the `*` and `?` wildcards of the original **rinetd** are rejected at startup (see [Pattern Syntax](#pattern-syntax) for replacements)
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.
 
@@ -1186,7 +997,7 @@ Two rules with the same effective source ip/port and different destination ip/po
 - Efficient handling of thousands of concurrent connections
 - Low CPU overhead per connection
 
-Memory usage can be tuned via the `buffersize` and `pool-*` options. Typical memory usage:
+Memory usage can be tuned via the `buffer_size` and `pool_*` options. Typical memory usage:
 ```
 Total Memory = bufferSize × pool-max-free  (maximum pooled buffers)
              + bufferSize × active_connections  (in-flight data)
@@ -1195,8 +1006,8 @@ Total Memory = bufferSize × pool-max-free  (maximum pooled buffers)
 For high-performance deployments, consider:
 - Using larger buffer sizes (64 KB - 128 KB) for better throughput
 - Using smaller buffer sizes (2 KB - 8 KB) when memory is constrained
-- Tuning `pool-min-free` to match typical concurrent connection count
-- Setting `pool-trim-delay` lower (10-30 seconds) for memory-constrained systems
+- Tuning `pool_min_free` to match typical concurrent connection count
+- Setting `pool_trim_delay` lower (10-30 seconds) for memory-constrained systems
 
 ### Operating system optimization
 
@@ -1212,7 +1023,7 @@ Many of UDP-related scenarios require increasing limit of open files:
 
 #### Max network buffer size
 
-Rinetd-uv sets both buffer sizes (send and receive, known as SO_SNDBUF and SO_RCVBUF) to twice the value of `buffersize` configuration variable (2 x 64KB by default).
+Rinetd-uv sets both buffer sizes (send and receive, known as SO_SNDBUF and SO_RCVBUF) to twice the value of `buffer_size` configuration variable (2 x 64KB by default).
 You may try to increase this value if required but operating system limits and behavior may affect possibility to manipulate that.
 
 * FreeBSD - refer to **tuning(7)** man page for details

@@ -15,7 +15,6 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include "net.h"
-#include "dns_refresh.h"
 #include "rinetd.h"
 #include "log.h"
 
@@ -84,27 +83,6 @@ uint16_t getPort(struct addrinfo* ai)
 }
 
 /* Compare two addrinfo structures - returns 1 if addresses match, 0 otherwise */
-int compareAddrinfo(struct addrinfo *a, struct addrinfo *b)
-{
-    /* Compare first address only (rinetd uses first result) */
-    if (!a || !b) return 0;
-    if (!a->ai_addr || !b->ai_addr) return 0;
-    if (a->ai_family != b->ai_family || a->ai_protocol != b->ai_protocol) return 0;
-
-    if (a->ai_family == AF_INET) {
-        struct sockaddr_in *a4 = (struct sockaddr_in *)a->ai_addr;
-        struct sockaddr_in *b4 = (struct sockaddr_in *)b->ai_addr;
-        return a4->sin_addr.s_addr == b4->sin_addr.s_addr &&
-               a4->sin_port == b4->sin_port;
-    } else if (a->ai_family == AF_INET6) {
-        struct sockaddr_in6 *a6 = (struct sockaddr_in6 *)a->ai_addr;
-        struct sockaddr_in6 *b6 = (struct sockaddr_in6 *)b->ai_addr;
-        return memcmp(&a6->sin6_addr, &b6->sin6_addr, 16) == 0 &&
-               a6->sin6_port == b6->sin6_port;
-    }
-    return 0;
-}
-
 /* Format IP address from addrinfo structure
  * Uses libuv's cross-platform uv_inet_ntop function
  * Returns pointer to buf on success, or empty string on failure */
@@ -132,37 +110,6 @@ const char *format_addr_ip(struct addrinfo *ai, char *buf, size_t buflen)
     }
 
     return buf;
-}
-
-/* Result of a legacy rule's DNS refresh. Runs only while the rule still owns
-   the query: server_handle_close_cb() and clearConfiguration() detach it
-   before the ServerInfo is freed (SAST-2026-12 H6). */
-static void dns_refresh_done(void *owner, int status, struct addrinfo *res)
-{
-    ServerInfo *srv = (ServerInfo *)owner;
-
-    if (status < 0) {
-        logError("DNS refresh failed for %s: %s\n", srv->toHost, uv_strerror(status));
-        return;  /* Keep using old address */
-    }
-
-    /* Compare addresses */
-    if (!compareAddrinfo(res, srv->toAddrInfo)) {
-        /* Address changed - log and update */
-        char old_addr[INET6_ADDRSTRLEN], new_addr[INET6_ADDRSTRLEN];
-        format_addr_ip(srv->toAddrInfo, old_addr, sizeof(old_addr));
-        format_addr_ip(res, new_addr, sizeof(new_addr));
-
-        logDebug("DNS refresh: %s resolved to new address %s (was %s)\n", srv->toHost, new_addr, old_addr);
-
-        if (srv->toAddrInfo)
-            uv_freeaddrinfo(srv->toAddrInfo);
-        srv->toAddrInfo = res;
-        srv->consecutive_failures = 0;
-    } else {
-        /* Address unchanged */
-        uv_freeaddrinfo(res);
-    }
 }
 
 int dns_proto_accepts(DnsProtoFilter filter, int family)
@@ -211,34 +158,6 @@ int isIpAddress(const char *str)
     }
 
     return 0;  /* Not an IP address */
-}
-
-/* Check if DNS refresh should be enabled for a server */
-int shouldEnableDnsRefresh(ServerInfo *srv)
-{
-    /* Don't enable DNS refresh if period is 0 or negative */
-    if (srv->dns_refresh_period <= 0) {
-        return 0;
-    }
-
-    /* Don't enable DNS refresh if destination is already an IP address */
-    if (isIpAddress(srv->toHost)) {
-        return 0;
-    }
-
-    /* Enable DNS refresh for hostnames */
-    return 1;
-}
-
-/* Start async DNS resolution for a server */
-int startAsyncDnsResolution(ServerInfo *srv)
-{
-    if (srv->dns_query != NULL) {
-        logDebug("DNS refresh already in progress for %s\n", srv->toHost);
-        return 0;
-    }
-    return dns_query_start(&srv->dns_query, srv, dns_refresh_done, srv->toHost_saved, srv->toPort_saved,
-                           srv->toProtocol_saved);
 }
 
 /* Check if address is a Unix domain socket path (starts with "unix:") */

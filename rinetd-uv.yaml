@@ -1,4 +1,4 @@
-# rinetd-uv.yaml - example configuration with load balancing
+# rinetd-uv.yaml - example configuration
 
 global:
   # Logging
@@ -18,7 +18,7 @@ global:
 
   # DNS configuration
   dns_refresh: 600          # DNS refresh interval in seconds (default: 600)
-  dns_multi_ip_expand: true # Expand multi-IP DNS to backends (default: true for YAML)
+  dns_multi_ip_expand: true # Expand multi-IP DNS to backends (default: true)
   dns_multi_ip_proto: ipv4  # ipv4, ipv6, or any (default: ipv4)
 
   # Network settings
@@ -41,8 +41,12 @@ global:
     deny:
       - "192.168.1.100"
 
+# More rule files (may contain only 'rules'); a missing directory only warns
+include:
+  - "/etc/rinetd-uv.d/*.yaml"
+
 rules:
-  # Simple 1:1 forwarding (equivalent to legacy format)
+  # Simple 1:1 forwarding
   - name: simple-forward
     bind: "0.0.0.0:80/tcp"
     connect: "192.168.1.10:8080"

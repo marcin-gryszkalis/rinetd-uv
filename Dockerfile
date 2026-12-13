@@ -7,7 +7,7 @@
 #   docker build --build-arg VERSION=$(cat VERSION) -t rinetd-uv .
 #
 # Run:
-#   docker run --rm --name rinetd-uv --ulimit nofile=65000 --publish 127.0.0.1:8080:8080 --publish 127.0.0.1:5353:5353/udp --volume ./rinetd-uv.conf:/etc/rinetd-uv.conf:ro rinetd-uv
+#   docker run --rm --name rinetd-uv --ulimit nofile=65000 --publish 127.0.0.1:8080:8080 --publish 127.0.0.1:5353:5353/udp --volume ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro rinetd-uv
 #
 
 # =============================================================================
@@ -24,7 +24,6 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     pkg-config \
     libuv1-dev \
     libyaml-dev \
-    peg \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -68,11 +67,11 @@ USER nobody
 #     CMD nc -z localhost 8080 || exit 1
 
 # Default configuration file location
-VOLUME ["/etc/rinetd-uv.conf"]
+VOLUME ["/etc/rinetd-uv.yaml"]
 
 # Run rinetd-uv in foreground mode
 ENTRYPOINT ["/usr/sbin/rinetd-uv"]
-CMD ["-f", "-c", "/etc/rinetd-uv.conf"]
+CMD ["-f", "-c", "/etc/rinetd-uv.yaml"]
 
 # Labels
 LABEL org.opencontainers.image.authors="Marcin Gryszkalis <mg@fork.pl>"

@@ -23,7 +23,7 @@ docker run \
    --ulimit nofile=65000 \
    --publish 127.0.0.1:8080:8080 \
    --publish 127.0.0.1:53535:53535/udp \
-   --volume ./rinetd-uv.conf:/etc/rinetd-uv.conf:ro \
+   --volume ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro \
    marcingryszkalis/rinetd-uv
 ```
 

@@ -9,7 +9,7 @@ EXTRA_DIST = bootstrap LICENSE CHANGES.md README.md DOCUMENTATION.md BUILD.md \
 	$(man_MANS) $(sysconf_DATA)
 
 man_MANS = rinetd-uv.8
-sysconf_DATA = rinetd-uv.conf rinetd-uv.yaml
+sysconf_DATA = rinetd-uv.yaml
 noinst_DATA = index.html
 
 # Generate man page from DOCUMENTATION.md using pandoc (if available)
@@ -35,7 +35,7 @@ index.html: DOCUMENTATION.md
 	fi
 
 # Extract example configuration from DOCUMENTATION.md
-rinetd-uv.conf: DOCUMENTATION.md
+rinetd-uv.yaml: DOCUMENTATION.md
 	@./generate-conf.sh
 
 # Convenience targets for documentation generation
@@ -47,7 +47,7 @@ docs-man: rinetd-uv.8
 
 docs-html: index.html
 
-docs-conf: rinetd-uv.conf
+docs-conf: rinetd-uv.yaml
 
 # This is for Travis CI; we don't have a testsuite yet.
 test:

@@ -316,9 +316,14 @@ void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode res
         /* Fallback to srv if cached info not available */
         fromHost = srv->fromHost;
         fromPort = srv->fromAddrInfo ? getPort(srv->fromAddrInfo) : 0;
-        toHost = srv->toHost;
-        toPort = srv->toAddrInfo ? getPort(srv->toAddrInfo) : 0;
+        toHost = srv->logRuleName;
+        toPort = 0;    /* no backend known here, log the rule as the destination */
     }
+    /* A failed strdup() in the cache leaves NULL, which %s must never see */
+    if (!fromHost)
+        fromHost = "?";
+    if (!toHost)
+        toHost = "?";
 
     if (result == logNotAllowed || result == logDenied)
         logInfo("%s %s\n", addressText, logMessages[result]);

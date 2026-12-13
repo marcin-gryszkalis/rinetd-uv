@@ -93,10 +93,10 @@ def _yaml_rule(port, echo_port, access=""):
 
 
 # =============================================================================
-# Legacy configuration
+# Patterns (rules written in the compact line form, converted to YAML by the fixture)
 # =============================================================================
 
-class TestLegacyPatterns:
+class TestPatterns:
 
     def test_cidr_deny(self, rinetd, tcp_echo_server):
         port = get_free_port()
@@ -163,7 +163,7 @@ class TestLegacyPatterns:
 
 
 @pytest.mark.ipv6
-class TestLegacyIPv6:
+class TestIPv6:
 
     def test_ipv4_client_on_dual_stack_listener_denied(self, rinetd, tcp_echo_server):
         """IPv4 clients of a '::' listener arrive as ::ffff:a.b.c.d; IPv4 deny rules must still apply (H4)."""

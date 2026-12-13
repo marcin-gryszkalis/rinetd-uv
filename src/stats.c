@@ -420,7 +420,7 @@ static char *generate_json_status(void)
         seTotal);
 
     /* Add per-rule statistics if using YAML config */
-    if (usingYamlConfig && yamlRulesCount > 0) {
+    if (yamlRulesCount > 0) {
         BUF_PRINTF(json_fail, ",\n  \"rules\": [\n");
 
         for (int i = 0; i < yamlRulesCount; i++) {
@@ -607,7 +607,7 @@ static char *generate_text_status(void)
         seTotal);
 
     /* Add per-rule statistics if using YAML config */
-    if (usingYamlConfig && yamlRulesCount > 0) {
+    if (yamlRulesCount > 0) {
         BUF_PRINTF(text_fail, "\nRULES\n");
 
         for (int i = 0; i < yamlRulesCount; i++) {

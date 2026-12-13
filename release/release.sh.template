@@ -68,7 +68,7 @@ if step 7 "Create distribution tarballs"; then
 fi
 
 if step 8 "Commit release"; then
-    git add VERSION CHANGES.md DOCUMENTATION.md $APP_NAME.8 index.html $APP_NAME.conf
+    git add VERSION CHANGES.md DOCUMENTATION.md $APP_NAME.8 index.html $APP_NAME.yaml
     git commit -m "release $VERSION"
 fi
 

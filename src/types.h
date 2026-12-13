@@ -193,17 +193,16 @@ struct _server_info {
     int handle_initialized;      /* Track if uv_*_init() called */
 
     /* In network order, for network purposes */
-    struct addrinfo *fromAddrInfo, *toAddrInfo, *sourceAddrInfo;
+    struct addrinfo *fromAddrInfo;
 
     /* Unix domain socket paths (NULL if not Unix socket) */
     char *fromUnixPath;     /* Bind path */
-    char *toUnixPath;       /* Connect path */
     int fromIsAbstract;     /* 1 if abstract namespace (Linux-only) */
-    int toIsAbstract;       /* 1 if abstract namespace */
     mode_t socketMode;      /* File mode for Unix socket (0 = use default) */
 
     /* In ASCII, for logging purposes */
-    char *fromHost, *toHost;
+    char *fromHost;
+    char *logRuleName;      /* rule name, made safe for the connection log (see make_log_rule_name) */
 
     /* Offset and count into list of allow and deny rules. Any rules
         prior to globalAllowRules and globalDenyRules are global rules. */
@@ -222,16 +221,6 @@ struct _server_info {
     /* Backend connect timeout in seconds (0 = OS default) */
     int connectTimeout;
 
-    /* DNS refresh timer and state */
-    uv_timer_t dns_refresh_timer;        /* Periodic refresh timer */
-    int dns_refresh_period;               /* Seconds between refreshes (0 = disabled) */
-    int dns_timer_initialized;            /* Track if timer created */
-    int dns_timer_closing;                /* Track if timer close in progress */
-    int consecutive_failures;             /* Backend connection failure counter */
-    DnsQuery *dns_query;                  /* Pending async DNS request (dns_refresh.c) */
-    char *toHost_saved;                   /* Hostname for async resolution */
-    char *toPort_saved;                   /* Port for async resolution */
-    int toProtocol_saved;                 /* Protocol for async resolution */
 
     /* Load balancing: link to parent rule (NULL for legacy config) */
     RuleInfo *rule;

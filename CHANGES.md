@@ -1,6 +1,22 @@
 ## Version 3.0.0 (unreleased)
 
-**Strict access control (SAST-2026-12: H2, H4, M2)**
+**YAML-only configuration, strict access control, working DNS refresh**
+
+ * **INCOMPATIBILITY** the legacy line-based configuration format (`rinetd-uv.conf`) is removed; the
+   configuration is YAML only
+   - a `.conf` file is refused at startup with a hint to convert it with `tools/conf2yaml.py`; without `-c`
+     only `rinetd-uv.yaml` / `.yml` are searched (an existing `rinetd-uv.conf` alone produces the same hint)
+   - the leg/peg parser (`src/parse.peg`) and the legacy-only code paths are gone; peg/leg is no longer
+     a build dependency; the sample `rinetd-uv.conf` is no longer installed
+   - this also resolves SAST-2026-12 H3 (legacy `include` discarded everything after it)
+ * new: YAML `include` - the main file can list file patterns whose files add `rules`
+   - relative to the main file, wildcards expanded in sorted order, re-read on reload
+   - included files may contain only `rules` (no `global`, no global access rules, no nested include);
+     a file included twice, a missing named file or more than 1024 files is an error
+ * `tools/conf2yaml.py` is the migration path and is now strict: every line it cannot convert (unknown
+   keyword or rule option, invalid value, incomplete rule, trailing text) is reported with file and line
+   and no output is produced; it keeps the old multi-IP behaviour (`dns_multi_ip_expand: false` unless the
+   old file enabled it) and quotes values correctly (quoted file names with spaces)
 
  * **INCOMPATIBILITY** allow/deny patterns are an exact IPv4/IPv6 address or a CIDR prefix
    (`10.0.0.0/8`, `2001:db8::/32`); the `*` and `?` wildcards are no longer supported
@@ -27,8 +43,7 @@
      nginx-style "allow X; deny all" that locks everyone out
    - warnings for rules without effect: allow rules overridden by deny rules, rules covered by another rule
      of the same type, deny rules matching no client admitted by the allow rules
- * documentation: examples no longer combine `allow` with a catch-all `deny "*"` (which rejected every client);
-   the sample `rinetd-uv.conf` no longer has a forwarding rule whose allow rule lay outside the global allow rules
+ * documentation: examples no longer combine `allow` with a catch-all `deny "*"` (which rejected every client)
  * DNS refresh (SAST-2026-12: H6, M5)
    - fix use-after-free when a reload or shutdown happens while a DNS refresh lookup is in flight
      (the late result wrote into freed rule memory and could replace the destination of a new rule)
@@ -37,9 +52,6 @@
      previously the documented option had no effect and backends kept their start-up address
    - YAML multi-IP names: addresses leaving DNS remove their backend (connections drain, never used
      as fallback), new addresses reuse or add backends; status output shows `dns_removed`
- * **INCOMPATIBILITY** legacy format: `dns-multi-ip-expand on` is a configuration error and `dns-multi-ip-proto`
-   only warns; both were accepted but had no effect (multi-IP load balancing exists only in YAML, convert with
-   `tools/conf2yaml.py`)
  * YAML: backend host names are resolved after the whole file is parsed, so key order no longer matters
    - `global.dns_multi_ip_expand` / `dns_multi_ip_proto` were ignored for rules written before `global`
    - a rule's backends got TCP instead of UDP when `connect` preceded `bind`
@@ -48,8 +60,12 @@
    - `dns_multi_ip_proto` also selects the address when only one passes it (previously the first address of any
      family was used, e.g. IPv6 despite `ipv4`; SAST-2026-12 I9), also on DNS refresh; a host name without an
      address of the selected family is a configuration error; literal addresses are not filtered
+ * connection log: a connection refused by the access rules names the forwarding rule as destination (port `0`)
+   instead of the rule's first backend, which it never reached; characters that could break the log format
+   are replaced with `_`
  * compile-time `printf` format checking for all logging functions (fixes a `%lld`/`uint64_t` mismatch in a debug message)
- * test suite: `test_acl.py`
+ * test suite: `test_acl.py`, `test_dns_refresh.py`; tests still describe rules in the compact line form,
+   which the fixture converts to YAML with `tools/conf2yaml.py`
 
 ## Version 2.1.3 (2026-03-06)
 

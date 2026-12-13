@@ -16,10 +16,8 @@ rinetd\-uv \-v
 \f[B]rinetd\-uv\f[R] redirects TCP or UDP connections from one IP
 address and port to another.
 \f[B]rinetd\-uv\f[R] is a single\-process server which handles any
-number of connections to the address/port pairs specified in the file
-\f[CR]/etc/rinetd\-uv.conf\f[R] (legacy format) or
-\f[CR]/etc/rinetd\-uv.yaml\f[R] (YAML format with load balancing
-support).
+number of connections to the address/port pairs specified in the YAML
+configuration file \f[CR]/etc/rinetd\-uv.yaml\f[R].
 Since \f[B]rinetd\-uv\f[R] runs as a single process using nonblocking
 I/O (via libuv event loop), it is able to redirect a large number of
 connections without a severe impact on the machine.
@@ -33,9 +31,9 @@ See the \f[B]Configuration\f[R] section for details.
 .SS Libuv
 \f[B]rinetd\-uv\f[R] is a modernized implementation of the original
 rinetd daemon, rewritten to use the libuv event loop library.
-While maintaining backward compatibility with the original rinetd
-configuration format, rinetd\-uv features a completely rewritten
-internal architecture.
+It keeps the purpose of the original \- simple, efficient port
+forwarding \- with a completely rewritten internal architecture and,
+since 3.0, a YAML configuration format.
 .SS RUN
 \f[B]rinetd\-uv\f[R] is typically launched at boot time, using the
 following syntax:
@@ -47,17 +45,16 @@ following syntax:
 When no \f[CR]\-c\f[R] option is provided, \f[B]rinetd\-uv\f[R] searches
 for configuration files in the following order:
 .IP "1." 3
-\f[CR]/etc/rinetd\-uv.yaml\f[R] (YAML format with load balancing
-support)
+\f[CR]/etc/rinetd\-uv.yaml\f[R]
 .IP "2." 3
-\f[CR]/etc/rinetd\-uv.yml\f[R] (YAML format)
-.IP "3." 3
-\f[CR]/etc/rinetd\-uv.conf\f[R] (legacy format)
+\f[CR]/etc/rinetd\-uv.yml\f[R]
 .PP
 The first file found is used.
-YAML configuration files enable load balancing features.
 Use the \f[CR]\-c\f[R] option to specify an alternate configuration
 file.
+If only a pre\-3.0 \f[CR]/etc/rinetd\-uv.conf\f[R] exists,
+\f[B]rinetd\-uv\f[R] exits with a message explaining how to convert it
+(see \f[B]CONFIGURATION\f[R]).
 .SS Run with Docker
 .SS From public registry
 .IP \(bu 2
@@ -74,7 +71,7 @@ docker run \(rs
    \-\-ulimit nofile=65000 \(rs
    \-\-publish 127.0.0.1:8080:8080 \(rs
    \-\-publish 127.0.0.1:53535:53535/udp \(rs
-   \-\-volume ./rinetd\-uv.conf:/etc/rinetd\-uv.conf:ro \(rs
+   \-\-volume ./rinetd\-uv.yaml:/etc/rinetd\-uv.yaml:ro \(rs
    marcingryszkalis/rinetd\-uv
 .EE
 .SS Local build
@@ -90,7 +87,7 @@ docker run \(rs
     \-\-ulimit nofile=65000 \(rs
     \-\-publish 127.0.0.1:8080:8080 \(rs
     \-\-publish 127.0.0.1:53535:53535/udp \(rs
-    \-\-volume ./rinetd\-uv.conf:/etc/rinetd\-uv.conf:ro \(rs
+    \-\-volume ./rinetd\-uv.yaml:/etc/rinetd\-uv.yaml:ro \(rs
     rinetd\-uv
 .EE
 .SS OPTIONS
@@ -113,29 +110,30 @@ Display the version number and exit.
 \f[B]\-h\f[R]
 Produce a short help message and exit.
 .SS CONFIGURATION
-\f[B]rinetd\-uv\f[R] supports two configuration formats:
-.IP \(bu 2
-\f[B]Legacy format\f[R] (\f[CR].conf\f[R]) \- the original
-space\-delimited format, compatible with the original rinetd.
-Simple and easy to use for basic forwarding rules.
-.IP \(bu 2
-\f[B]YAML format\f[R] (\f[CR].yaml\f[R] / \f[CR].yml\f[R], version
-2.1.0+) \- a structured format that adds support for load balancing with
-multiple backends, health checking, weighted distribution, and client
-affinity.
+The configuration is a YAML file (\f[CR].yaml\f[R] / \f[CR].yml\f[R])
+with an optional \f[CR]global\f[R] section (settings and global access
+rules), a \f[CR]rules\f[R] list (forwarding rules) and an optional
+\f[CR]include\f[R] list (more files with rules, see \f[B]Include\f[R]).
 .PP
-The format is detected automatically by file extension.
-Both formats support the same core features (forwarding rules, access
-control, global options).
-Load balancing is available only in YAML format, while the
-\f[CR]include\f[R] directive is available only in the legacy format.
-.PP
-A Python conversion script is provided to migrate legacy configurations
-to YAML:
+\f[B]Migrating from versions before 3.0.\f[R] The line\-based format of
+the original \f[B]rinetd\f[R] (\f[CR]/etc/rinetd\-uv.conf\f[R]) is no
+longer supported: \f[B]rinetd\-uv\f[R] refuses to start with a
+\f[CR].conf\f[R] file and names the conversion tool.
+Convert the file with:
 .IP
 .EX
 python3 tools/conf2yaml.py /etc/rinetd\-uv.conf > /etc/rinetd\-uv.yaml
 .EE
+.PP
+The converter expands \f[CR]include\f[R] directives into the output,
+keeps the old behaviour of multi\-IP host names
+(\f[CR]dns_multi_ip_expand: false\f[R] unless the file enabled it) and
+stops with an error, listing file and line, for every line it cannot
+convert.
+Review the result before use: allow/deny patterns with the \f[CR]*\f[R]
+and \f[CR]?\f[R] wildcards, which 3.0 no longer accepts, are copied as
+they are and must be rewritten as CIDR prefixes (\f[B]rinetd\-uv\f[R]
+prints the replacement, see \f[B]Access Rules\f[R]).
 .SS Forwarding Rules
 Forwarding rules define how \f[B]rinetd\-uv\f[R] redirects connections
 from one address/port to another.
@@ -145,20 +143,20 @@ Each rule specifies a listening (bind) address and a destination
 Both IP addresses and hostnames are accepted, including IPv6.
 Service names (as defined in \f[CR]/etc/services\f[R]) can be used
 instead of port numbers.
-.SS Legacy Format
+.PP
+Each forwarding rule is an entry in the \f[CR]rules\f[R] list with a
+unique \f[CR]name\f[R], a \f[CR]bind\f[R] address, and a
+\f[CR]connect\f[R] destination:
 .IP
 .EX
-bindaddress bindport connectaddress connectport [options...]
+rules\f[B]:\f[R]
+  \f[B]\- \f[R]name\f[B]:\f[R] web\-forward
+    bind\f[B]:\f[R] \(dq192.0.2.1:80/tcp\(dq
+    connect\f[B]:\f[R] \(dq10.1.1.2:80\(dq
 .EE
 .PP
-For example:
-.IP
-.EX
-206.125.69.81 80  10.1.1.2 80
-.EE
-.PP
-Would redirect all connections to port 80 of the \(lqreal\(rq IP address
-206.125.69.81, which could be a virtual interface, through
+This redirects all connections to port 80 of the \(lqreal\(rq IP address
+192.0.2.1, which could be a virtual interface, through
 \f[B]rinetd\-uv\f[R] to port 80 of the address 10.1.1.2, which would
 typically be a machine on the inside of a firewall which has no direct
 routing to the outside world.
@@ -167,23 +165,9 @@ Although responding on individual interfaces rather than on all
 interfaces is one of \f[B]rinetd\-uv\f[R]\(cqs primary features,
 sometimes it is preferable to respond on all IP addresses that belong to
 the server.
-In this situation, the special IP address \f[CR]0.0.0.0\f[R] can be
-used:
-.IP
-.EX
-0.0.0.0 23  10.1.1.2 23
-.EE
-.SS YAML Format
-In YAML, each forwarding rule is an entry in the \f[CR]rules\f[R] list
-with a unique \f[CR]name\f[R], a \f[CR]bind\f[R] address, and a
-\f[CR]connect\f[R] destination:
-.IP
-.EX
-rules\f[B]:\f[R]
-  \f[B]\- \f[R]name\f[B]:\f[R] web\-forward
-    bind\f[B]:\f[R] \(dq0.0.0.0:80/tcp\(dq
-    connect\f[B]:\f[R] \(dq10.1.1.2:80\(dq
-.EE
+In this situation, the special address \f[CR]0.0.0.0\f[R] (or
+\f[CR][::]\f[R] for IPv6) can be used, as in
+\f[CR]bind: \(dq0.0.0.0:23/tcp\(dq\f[R].
 .PP
 The \f[CR]bind\f[R] field can be a single address or a list (for fan\-in
 from multiple listeners):
@@ -217,15 +201,6 @@ configuration.
 Ports default to TCP.
 To specify the protocol, append \f[CR]/udp\f[R] or \f[CR]/tcp\f[R] to
 the port number:
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-206.125.69.81 80/tcp  10.1.1.2 8000/tcp
-0.0.0.0 53/udp  8.8.8.8 53/udp
-.EE
-.PP
-\f[B]YAML format:\f[R]
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -258,21 +233,6 @@ unix:\(atname              # Abstract namespace socket (Linux only)
 .EE
 .PP
 No port number is required for Unix socket addresses.
-.PP
-\f[B]Legacy format examples:\f[R]
-.IP
-.EX
-# TCP to Unix \- Docker socket proxy
-0.0.0.0 2375/tcp unix:/var/run/docker.sock
-
-# Unix to TCP forwarding with restricted permissions
-unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
-
-# Abstract namespace socket (Linux only)
-0.0.0.0 9999/tcp unix:\(atmyservice
-.EE
-.PP
-\f[B]YAML format examples:\f[R]
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -303,8 +263,7 @@ namespace can connect
 .IP "1." 3
 \f[B]Filesystem permissions\f[R]: By default, the socket file
 permissions are determined by the process umask.
-Use \f[CR][mode=0660]\f[R] (legacy) or \f[CR]mode: \(dq0660\(dq\f[R]
-(YAML) to set explicit permissions.
+Use \f[CR]mode: \(dq0660\(dq\f[R] to set explicit permissions.
 .IP "2." 3
 \f[B]Abstract sockets\f[R]: Accessible by any process in the same
 network namespace \- use with caution.
@@ -330,23 +289,13 @@ declares they are covered, report a bug in case you need it.
 .SS Per\-Rule Options
 Per\-rule options modify the behavior of individual forwarding rules.
 .PP
-\f[B]Legacy format\f[R] uses square brackets after the rule:
-\f[CR][option=value,option2=value2]\f[R]
-.PP
-\f[B]YAML format\f[R] uses rule\-level keys or per\-backend keys.
+Options are rule\-level keys or per\-backend keys (in the
+\f[CR]connect\f[R] list).
 .SS UDP Timeout
 Since UDP is a connectionless protocol, a timeout is necessary or
 forwarding connections may accumulate with time and exhaust resources.
 By default, if no data is sent or received on a UDP connection for 10
 seconds, the other connection is closed.
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-0.0.0.0 8000/udp  10.1.1.2 53/udp  [timeout=3600]
-.EE
-.PP
-\f[B]YAML format:\f[R]
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -358,20 +307,12 @@ rules\f[B]:\f[R]
 .PP
 \f[B]Note:\f[R] rinetd\-uv limits UDP connections to 5000 concurrent
 outgoing connections per forwarding rule (configurable via
-\f[CR]max\-udp\-connections\f[R]) to prevent file descriptor exhaustion.
+\f[CR]max_udp_connections\f[R]) to prevent file descriptor exhaustion.
 When this limit is reached, the oldest (least recently used) connection
 is automatically closed to make room for new connections.
 .SS Source Address
 A forwarding rule option allows binding to a specific local address when
 sending data to the other end.
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-192.168.1.1 80  10.1.1.127 80  [src=10.1.1.2]
-.EE
-.PP
-\f[B]YAML format:\f[R]
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -389,14 +330,6 @@ this rule ensures that forwarded packets are sent using source address
 TCP keepalive is enabled by default for all TCP connections to detect
 dead connections.
 To disable it for a specific forwarding rule:
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-192.168.1.1 80/tcp  10.1.1.127 80/tcp  [keepalive=off]
-.EE
-.PP
-\f[B]YAML format:\f[R]
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -410,9 +343,8 @@ When enabled, keepalive probes are sent after 60 seconds of inactivity.
 .SS Backend Connect Timeout
 By default, TCP backend connections rely on the OS timeout (typically
 75\-127 seconds on Linux).
-The \f[CR]connect\-timeout\f[R] option sets an application\-level
-timeout for backend TCP connect attempts, allowing faster failure
-detection.
+The \f[CR]connect_timeout\f[R] option sets an application\-level timeout
+for backend TCP connect attempts, allowing faster failure detection.
 .PP
 This applies to TCP backend connections only.
 Unix domain socket connections are instantaneous and do not use the
@@ -423,17 +355,6 @@ default is used.
 Recommended values: 5\-30 seconds for most deployments.
 .PP
 The timeout can be set globally and overridden per\-rule:
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-connect\-timeout 10
-
-0.0.0.0 8080/tcp  10.1.1.127 80/tcp
-0.0.0.0 8081/tcp  10.1.1.128 80/tcp  [connect\-timeout=5]
-.EE
-.PP
-\f[B]YAML format:\f[R]
 .IP
 .EX
 global\f[B]:\f[R]
@@ -452,19 +373,11 @@ configurable intervals.
 This ensures that if a backend\(cqs IP address changes, new connections
 will use the updated address.
 .PP
-The global default is set via \f[CR]dns\-refresh\f[R] /
-\f[CR]dns_refresh\f[R] (see \f[B]Global Options\f[R]).
+The global default is set via \f[CR]dns_refresh\f[R] (see \f[B]Global
+Options\f[R]).
 Per\-rule overrides:
 .PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-0.0.0.0 8080/tcp backend.example.com 80 [dns\-refresh=300]
-0.0.0.0 8081/tcp backend2.example.com 80 [dns\-refresh=0]
-.EE
-.PP
-\f[B]YAML format\f[R] (per backend, or per rule as the default for its
-backends):
+Per backend, or per rule as the default for its backends:
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -515,14 +428,6 @@ See also: \f[B]DNS Multi\-IP Automatic Load Balancing\f[R] in the
 \f[B]Global Options\f[R] section.
 .SS Unix Socket Mode
 Set explicit file permissions for Unix domain socket files:
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-unix:/var/run/restricted.sock 192.168.1.100 8080/tcp [mode=0660]
-.EE
-.PP
-\f[B]YAML format:\f[R]
 .IP
 .EX
 rules\f[B]:\f[R]
@@ -648,56 +553,15 @@ T}
 \f[CR]::\f[R] normally also accepts IPv4 connections (dual\-stack), and
 the system reports such clients as IPv4\-mapped addresses
 (\f[CR]::ffff:192.0.2.1\f[R]).
-They are matched as the IPv4 client they are, so
-\f[CR]deny 192.0.2.0/24\f[R] applies on a \f[CR]::\f[R] listener too,
-while IPv6 patterns such as \f[CR]::/0\f[R] do not cover them.
+They are matched as the IPv4 client they are, so a deny rule for
+\f[CR]192.0.2.0/24\f[R] applies on a \f[CR]::\f[R] listener too, while
+IPv6 patterns such as \f[CR]::/0\f[R] do not cover them.
 A pattern written as an IPv4\-mapped address
 (\f[CR]::ffff:192.0.2.1\f[R], \f[CR]::ffff:192.0.2.0/120\f[R]) is the
 same as its IPv4 form.
-.SS Legacy Format
-In the legacy configuration format, allow and deny rules can be
-\f[B]global\f[R] or \f[B]per\-rule\f[R] depending on their position in
-the configuration file.
-.PP
-\f[B]Global rules\f[R] appear before the first forwarding rule:
-.IP
-.EX
-# Global access control (before any forwarding rules)
-allow 192.168.2.0/24
-deny 192.168.2.10
-
-# Forwarding rules follow
-0.0.0.0 80/tcp 192.168.1.10 8080/tcp
-.EE
-.IP \(bu 2
-If at least one global allow rule exists, connections not matching any
-global allow rule are rejected.
-.IP \(bu 2
-If a connection matches any global deny rule, it is rejected.
-.PP
-\f[B]Per\-rule access control\f[R] appears after a specific forwarding
-rule:
-.IP
-.EX
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-deny 10.0.0.100
-.EE
-.IP \(bu 2
-Per\-rule allow/deny rules apply only to the preceding forwarding rule.
-.IP \(bu 2
-The same logic applies: if allow rules exist for a rule, connections
-must match at least one.
-.IP \(bu 2
-Allow and deny lists are checked independently: a client is rejected if
-it matches any deny rule, even if it also matches an allow rule.
-A whitelist therefore needs only allow rules; adding a catch\-all
-\f[CR]deny 0.0.0.0/0\f[R] would reject every IPv4 client, including the
-allowed ones (and is refused, see below).
-.SS YAML Format
-In YAML, access control can be \f[B]global\f[R] (under
-\f[CR]global.access\f[R]) or \f[B]per\-rule\f[R] (under
-\f[CR]rules[].access\f[R]).
+.SS Global and Per\-Rule Rules
+Access control can be \f[B]global\f[R] (under \f[CR]global.access\f[R])
+or \f[B]per\-rule\f[R] (under \f[CR]rules[].access\f[R]).
 .PP
 \f[B]Global access rules\f[R] apply to all forwarding rules:
 .IP
@@ -710,6 +574,11 @@ global\f[B]:\f[R]
     deny\f[B]:\f[R]
       \f[B]\- \f[R]\(dq192.168.1.100\(dq
 .EE
+.IP \(bu 2
+If at least one global allow rule exists, connections not matching any
+global allow rule are rejected.
+.IP \(bu 2
+If a connection matches any global deny rule, it is rejected.
 .PP
 \f[B]Per\-rule access control\f[R] applies only to a specific rule:
 .IP
@@ -726,10 +595,18 @@ rules\f[B]:\f[R]
       deny\f[B]:\f[R]
         \f[B]\- \f[R]\(dq192.168.1.100\(dq
 .EE
+.IP \(bu 2
+The same logic applies: if allow rules exist for a rule, connections
+must match at least one.
+.IP \(bu 2
+Allow and deny lists are checked independently: a client is rejected if
+it matches any deny rule, even if it also matches an allow rule.
+A whitelist therefore needs only allow rules; adding a catch\-all deny
+of \f[CR]0.0.0.0/0\f[R] would reject every IPv4 client, including the
+allowed ones (and is refused, see below).
 .PP
 Rules are evaluated in order: global allow rules first, then global
 deny, then per\-rule allow, then per\-rule deny.
-The semantics are identical to the legacy format.
 .PP
 \f[CR]allow\f[R] and \f[CR]deny\f[R] take a list or a single pattern
 (\f[CR]deny: \(dq192.168.1.100\(dq\f[R]).
@@ -769,21 +646,25 @@ scope or global, also several denies together) or lies outside the
 global allow rules:
 .IP
 .EX
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-deny 0.0.0.0/0        # error: no client can connect (deny always wins)
+rules\f[B]:\f[R]
+  \f[B]\- \f[R]name\f[B]:\f[R] ssh
+    bind\f[B]:\f[R] \(dq0.0.0.0:22/tcp\(dq
+    connect\f[B]:\f[R] \(dq192.168.1.20:22\(dq
+    access\f[B]:\f[R]
+      allow\f[B]:\f[R] \f[B][\f[R]\(dq10.0.0.0/24\(dq\f[B]]\f[R]
+      deny\f[B]:\f[R] \f[B][\f[R]\(dq0.0.0.0/0\(dq\f[B]]\f[R]     \f[I]# error: no client can connect (deny always wins)\f[R]
 .EE
 .PP
 A forwarding rule with deny rules only (for example
-\f[CR]deny 0.0.0.0/0\f[R] and \f[CR]deny ::/0\f[R]) is accepted: that is
+\f[CR]deny: [\(dq0.0.0.0/0\(dq, \(dq::/0\(dq]\f[R]) is accepted: that is
 an explicit way to disable it.
 .PP
 A \f[B]warning\f[R] is logged for a single rule that cannot change any
 decision:
 .IP \(bu 2
 an allow rule covered by deny rules or outside the global allow rules,
-while other allow rules of the scope still work (for example
-\f[CR]allow ::1\f[R] next to \f[CR]deny ::/0\f[R])
+while other allow rules of the scope still work (for example an allow of
+\f[CR]::1\f[R] next to a deny of \f[CR]::/0\f[R])
 .IP \(bu 2
 an allow or deny rule already covered by another rule of the same type
 in the same scope (including duplicates), or a per\-rule deny covered by
@@ -802,11 +683,9 @@ All settings are optional and have sensible defaults.
 .PP
 .TS
 tab(@);
-lw(19.8n) lw(16.7n) lw(13.7n) lw(19.8n).
+lw(15.0n) lw(22.5n) lw(32.5n).
 T{
-Legacy name
-T}@T{
-YAML name
+Name
 T}@T{
 Default
 T}@T{
@@ -814,8 +693,6 @@ Description
 T}
 _
 T{
-\f[CR]logfile\f[R]
-T}@T{
 \f[CR]log_file\f[R]
 T}@T{
 (none)
@@ -823,8 +700,6 @@ T}@T{
 Path to log file
 T}
 T{
-\f[CR]logcommon\f[R]
-T}@T{
 \f[CR]log_common\f[R]
 T}@T{
 false
@@ -832,8 +707,6 @@ T}@T{
 Use Apache\-style common log format
 T}
 T{
-\f[CR]pidfile\f[R]
-T}@T{
 \f[CR]pid_file\f[R]
 T}@T{
 /var/run/rinetd\-uv.pid
@@ -841,8 +714,6 @@ T}@T{
 Path to PID file
 T}
 T{
-\f[CR]buffersize\f[R]
-T}@T{
 \f[CR]buffer_size\f[R]
 T}@T{
 65536
@@ -850,8 +721,6 @@ T}@T{
 I/O buffer size in bytes (1024\-1048576)
 T}
 T{
-\f[CR]dns\-refresh\f[R]
-T}@T{
 \f[CR]dns_refresh\f[R]
 T}@T{
 600
@@ -859,27 +728,21 @@ T}@T{
 Default DNS refresh interval in seconds (0 = disabled)
 T}
 T{
-(N/A)
-T}@T{
 \f[CR]dns_multi_ip_expand\f[R]
 T}@T{
 true
 T}@T{
-Expand backends when DNS returns multiple IPs (YAML only)
+Expand backends when DNS returns multiple IPs
 T}
 T{
-(N/A)
-T}@T{
 \f[CR]dns_multi_ip_proto\f[R]
 T}@T{
 ipv4
 T}@T{
 Protocol filter for DNS expansion: \f[CR]ipv4\f[R], \f[CR]ipv6\f[R], or
-\f[CR]any\f[R] (YAML only)
+\f[CR]any\f[R]
 T}
 T{
-\f[CR]connect\-timeout\f[R]
-T}@T{
 \f[CR]connect_timeout\f[R]
 T}@T{
 0
@@ -887,8 +750,6 @@ T}@T{
 Backend TCP connect timeout in seconds (0 = OS default, max 86400)
 T}
 T{
-\f[CR]pool\-min\-free\f[R]
-T}@T{
 \f[CR]pool_min_free\f[R]
 T}@T{
 64
@@ -896,8 +757,6 @@ T}@T{
 Minimum pooled buffers (0\-10000)
 T}
 T{
-\f[CR]pool\-max\-free\f[R]
-T}@T{
 \f[CR]pool_max_free\f[R]
 T}@T{
 1024
@@ -905,8 +764,6 @@ T}@T{
 Maximum pooled buffers (1\-100000)
 T}
 T{
-\f[CR]pool\-trim\-delay\f[R]
-T}@T{
 \f[CR]pool_trim_delay\f[R]
 T}@T{
 60000
@@ -914,8 +771,6 @@ T}@T{
 Pool trim delay in milliseconds (100\-300000)
 T}
 T{
-\f[CR]listen\-backlog\f[R]
-T}@T{
 \f[CR]listen_backlog\f[R]
 T}@T{
 128
@@ -923,8 +778,6 @@ T}@T{
 TCP listen backlog (1\-65535)
 T}
 T{
-\f[CR]max\-udp\-connections\f[R]
-T}@T{
 \f[CR]max_udp_connections\f[R]
 T}@T{
 5000
@@ -932,17 +785,13 @@ T}@T{
 Max UDP connections per rule (1\-1000000)
 T}
 T{
-(N/A)
-T}@T{
 \f[CR]status.enabled\f[R]
 T}@T{
 false
 T}@T{
-Enable status file writing (YAML only)
+Enable status file writing
 T}
 T{
-\f[CR]statusfile\f[R]
-T}@T{
 \f[CR]status.file\f[R]
 T}@T{
 (none)
@@ -950,8 +799,6 @@ T}@T{
 Path to status file
 T}
 T{
-\f[CR]statusinterval\f[R]
-T}@T{
 \f[CR]status.interval\f[R]
 T}@T{
 30
@@ -959,8 +806,6 @@ T}@T{
 Status file write interval in seconds
 T}
 T{
-\f[CR]statusformat\f[R]
-T}@T{
 \f[CR]status.format\f[R]
 T}@T{
 json
@@ -968,8 +813,6 @@ T}@T{
 Status file format: \f[CR]json\f[R] or \f[CR]text\f[R]
 T}
 T{
-\f[CR]statsloginterval\f[R]
-T}@T{
 \f[CR]stats_log_interval\f[R]
 T}@T{
 60
@@ -982,26 +825,26 @@ The buffer size used for I/O operations can be configured globally.
 This affects memory usage and performance characteristics.
 .PP
 If it\(cqs expected that large UDP datagrams are to be processed make
-sure that \f[CR]buffersize\f[R] is large enough to fit whole datagram
+sure that \f[CR]buffer_size\f[R] is large enough to fit whole datagram
 (theoretical maximum datagram size is 64KB).
 Note that on FreeBSD it is required to set sysctl
 \f[CR]net.inet.udp.maxdgram=65535\f[R] because default value is 9216 on
 modern versions.
 .PP
 \f[B]Recommendations:\f[R] \- \f[B]DNS proxy (small packets):\f[R]
-\f[CR]buffersize 4096\f[R] \- Reduces memory usage (standard DNS packets
-are limited to 512 bytes but EDNS0 extension allows up to 4KB) \-
-\f[B]HTTP proxy (medium packets):\f[R] \f[CR]buffersize 32768\f[R] \-
-Balanced performance \- \f[B]High throughput:\f[R]
-\f[CR]buffersize 131072\f[R] \- Maximum performance (if memory allows)
-\- \f[B]Memory\-constrained systems:\f[R] \f[CR]buffersize 4096\f[R] \-
-Minimum practical size
+\f[CR]buffer_size: 4096\f[R] \- Reduces memory usage (standard DNS
+packets are limited to 512 bytes but EDNS0 extension allows up to 4KB)
+\- \f[B]HTTP proxy (medium packets):\f[R] \f[CR]buffer_size: 32768\f[R]
+\- Balanced performance \- \f[B]High throughput:\f[R]
+\f[CR]buffer_size: 131072\f[R] \- Maximum performance (if memory allows)
+\- \f[B]Memory\-constrained systems:\f[R] \f[CR]buffer_size: 4096\f[R]
+\- Minimum practical size
 .PP
 The buffer size multiplied by the number of concurrent connections
 determines total memory usage.
 For example, with 1000 concurrent connections: \-
-\f[CR]buffersize 4096\f[R]: \(ti4 MB memory \-
-\f[CR]buffersize 65536\f[R]: \(ti64 MB memory
+\f[CR]buffer_size: 4096\f[R]: \(ti4 MB memory \-
+\f[CR]buffer_size: 65536\f[R]: \(ti64 MB memory
 .SS Buffer Pool
 \f[B]rinetd\-uv\f[R] uses a dynamic buffer pool to reduce memory
 allocation overhead.
@@ -1011,20 +854,20 @@ after burst traffic subsides.
 \f[B]Memory behavior:\f[R] \- When traffic starts, buffers are allocated
 from the pool (or via \f[CR]malloc()\f[R] if the pool is empty) \- When
 traffic ends, buffers are returned to the pool up to
-\f[CR]pool\-max\-free\f[R] \- If the pool remains oversized for
-\f[CR]pool\-trim\-delay\f[R] milliseconds, excess buffers are freed \-
-Pool warming pre\-allocates \f[CR]pool\-min\-free\f[R] buffers at
-startup for consistent initial performance
+\f[CR]pool_max_free\f[R] \- If the pool remains oversized for
+\f[CR]pool_trim_delay\f[R] milliseconds, excess buffers are freed \-
+Pool warming pre\-allocates \f[CR]pool_min_free\f[R] buffers at startup
+for consistent initial performance
 .PP
 \f[B]Recommendations:\f[R] \- \f[B]Low traffic servers:\f[R]
-\f[CR]pool\-min\-free 16\f[R] \f[CR]pool\-max\-free 128\f[R] \- Reduces
+\f[CR]pool_min_free: 16\f[R] \f[CR]pool_max_free: 128\f[R] \- Reduces
 idle memory usage \- \f[B]Burst traffic servers:\f[R]
-\f[CR]pool\-min\-free 64\f[R] \f[CR]pool\-max\-free 2048\f[R] \- Handles
+\f[CR]pool_min_free: 64\f[R] \f[CR]pool_max_free: 2048\f[R] \- Handles
 bursts without thrashing \- \f[B]High traffic servers:\f[R]
-\f[CR]pool\-min\-free 256\f[R] \f[CR]pool\-max\-free 4096\f[R] \-
+\f[CR]pool_min_free: 256\f[R] \f[CR]pool_max_free: 4096\f[R] \-
 Pre\-allocated capacity for sustained load \-
-\f[B]Memory\-constrained:\f[R] \f[CR]pool\-max\-free 64\f[R]
-\f[CR]pool\-trim\-delay 10000\f[R] \- Aggressive memory reclamation
+\f[B]Memory\-constrained:\f[R] \f[CR]pool_max_free: 64\f[R]
+\f[CR]pool_trim_delay: 10000\f[R] \- Aggressive memory reclamation
 .SS DNS Configuration
 The global DNS refresh interval sets the default for all forwarding
 rules with backend hostnames.
@@ -1037,15 +880,10 @@ When enabled (the default), rinetd creates separate backend entries for
 each IP address, allowing automatic load balancing without explicit
 configuration.
 .PP
-\f[B]YAML format only.\f[R] Load balancing needs the multi\-backend
-rules of the YAML format; a legacy rule has a single destination and
-uses the first address a name resolves to.
-In a legacy file \f[CR]dns\-multi\-ip\-expand on\f[R] is a configuration
-error (\f[CR]off\f[R] is accepted) and \f[CR]dns\-multi\-ip\-proto\f[R]
-is ignored with a warning; versions before 3.0 accepted both silently
-without effect.
-To use multi\-IP load balancing, convert the file with
-\f[CR]tools/conf2yaml.py\f[R], which carries both settings over.
+Configurations converted from the pre\-3.0 format with
+\f[CR]tools/conf2yaml.py\f[R] get \f[CR]dns_multi_ip_expand: false\f[R]
+unless the old file enabled it, because the old format never expanded
+names.
 .IP
 .EX
 global\f[B]:\f[R]
@@ -1088,7 +926,7 @@ backends named \f[CR]hostname[0]\f[R], \f[CR]hostname[1]\f[R], etc.,
 each pointing to one IP address (filtered by protocol) \- If enabled but
 only one address passes the filter: that address is used, as a single
 backend \- If disabled: only the first resolved IP (of either family) is
-used (legacy behavior)
+used
 .PP
 \f[B]Dynamic updates (YAML):\f[R] When DNS refresh occurs and the
 resolved IPs change: \- IPs no longer in DNS are removed: their backend
@@ -1133,8 +971,7 @@ limit multiplied by the number of UDP forwarding rules.
 formats: tab\-delimited and web server\-style \(lqcommon log format\(rq.
 .PP
 By default, \f[B]rinetd\-uv\f[R] does not produce a log file.
-To activate logging, set the \f[CR]logfile\f[R] / \f[CR]log_file\f[R]
-option.
+To activate logging, set the \f[CR]log_file\f[R] option.
 By default, \f[B]rinetd\-uv\f[R] logs in a simple tab\-delimited format
 containing the following information:
 .IP \(bu 2
@@ -1156,22 +993,18 @@ Bytes sent to client
 .IP \(bu 2
 Result message
 .PP
+A connection refused by the access rules never reaches a backend, so its
+entry names the forwarding rule instead: the forwarded\-to host is the
+rule \f[CR]name\f[R] and the port is \f[CR]0\f[R].
+In that field whitespace, control and non\-ASCII characters,
+\f[CR]/\f[R], \f[CR]\(dq\f[R] and \f[CR]\(rs\f[R] are replaced with
+\f[CR]_\f[R], so a rule name cannot break the log format.
+.PP
 To activate web server\-style \(lqcommon log format\(rq logging, enable
-\f[CR]logcommon\f[R] / \f[CR]log_common\f[R].
+\f[CR]log_common\f[R].
 .SS Status Reporting
 \f[B]rinetd\-uv\f[R] can periodically write a status file containing
 runtime statistics, useful for monitoring and debugging.
-.PP
-\f[B]Legacy format configuration:\f[R]
-.IP
-.EX
-statusfile /var/log/rinetd\-uv_status.json
-statusinterval 30
-statusformat json
-statsloginterval 60
-.EE
-.PP
-\f[B]YAML format configuration:\f[R]
 .IP
 .EX
 global\f[B]:\f[R]
@@ -1474,152 +1307,79 @@ T}@T{
 Source address for outgoing connections
 T}
 .TE
-.SS Include Directive (legacy format only)
-Configuration files can include other configuration files using the
-\f[CR]include\f[R] directive.
-This allows splitting large configurations into multiple files for
-better organization and maintainability.
+.SS Include
+The main configuration file can pull forwarding rules from other files
+with a top\-level \f[CR]include\f[R] key.
+This allows splitting a large configuration, or letting packages and
+tools drop rule files into a directory.
 .IP
 .EX
-include pattern
+global\f[B]:\f[R]
+  log_file\f[B]:\f[R] /var/log/rinetd\-uv.log
+  access\f[B]:\f[R]
+    allow\f[B]:\f[R] \f[B][\f[R]\(dq10.0.0.0/8\(dq\f[B]]\f[R]
+
+include\f[B]:\f[R]
+  \f[B]\- \f[R]\(dq/etc/rinetd\-uv.d/*.yaml\(dq
+  \f[B]\- \f[R]\(dqextra/database.yaml\(dq
+
+rules\f[B]:\f[R]
+  \f[B]\- \f[R]name\f[B]:\f[R] web
+    bind\f[B]:\f[R] \(dq0.0.0.0:80/tcp\(dq
+    connect\f[B]:\f[R] \(dq10.1.1.10:8080\(dq
 .EE
 .PP
-The \f[CR]pattern\f[R] can be: \- \f[B]Single file\f[R]:
-\f[CR]include servers.conf\f[R] \- \f[B]Wildcard pattern\f[R]:
-\f[CR]include conf.d/*.conf\f[R] \- \f[B]Absolute path\f[R]:
-\f[CR]include /etc/rinetd\-uv/servers.conf\f[R] \- \f[B]Relative
-path\f[R]: Resolved relative to the current config file\(cqs directory
-.PP
-\f[B]Features:\f[R]
-.IP \(bu 2
-\f[B]Wildcard Support\f[R]: Use glob patterns like \f[CR]*.conf\f[R] or
-\f[CR]server\-*.conf\f[R] to include multiple files
-.IP \(bu 2
-\f[B]Nested Includes\f[R]: Included files can include other files (up to
-10 levels deep)
-.IP \(bu 2
-\f[B]Circular Detection\f[R]: Automatically prevents circular includes
-.IP \(bu 2
-\f[B]Depth Limit\f[R]: Maximum include depth is 10 levels to prevent
-infinite recursion
-.IP \(bu 2
-\f[B]Optional Includes\f[R]: If a pattern matches no files, a warning is
-logged but parsing continues
-.IP \(bu 2
-\f[B]Sorted Loading\f[R]: When using wildcards, files are loaded in
-alphabetical order
-.PP
-\f[B]Examples:\f[R]
+An included file has the same structure, but may contain \f[B]only\f[R]
+a \f[CR]rules\f[R] list:
 .IP
 .EX
-# Include a single file
-include /etc/rinetd\-uv.d/database\-servers.conf
-
-# Include all .conf files from a directory
-include /etc/rinetd\-uv.d/*.conf
-
-# Organized configuration structure
-logfile /var/log/rinetd\-uv.log
-pidfile /var/run/rinetd\-uv.pid
-
-allow 10.0.0.0/24
-deny 10.0.0.100
-
-include conf.d/web\-servers.conf
-include conf.d/database\-servers.conf
-include conf.d/dns\-servers.conf
+\f[I]# /etc/rinetd\-uv.d/10\-dns.yaml\f[R]
+rules\f[B]:\f[R]
+  \f[B]\- \f[R]name\f[B]:\f[R] dns
+    bind\f[B]:\f[R] \(dq0.0.0.0:53/udp\(dq
+    connect\f[B]:\f[R] \(dq10.1.1.53:53/udp\(dq
+    access\f[B]:\f[R]
+      allow\f[B]:\f[R] \f[B][\f[R]\(dq10.0.0.0/24\(dq\f[B]]\f[R]
 .EE
 .PP
-\f[B]Error handling:\f[R]
+\f[B]Behavior:\f[R]
 .IP \(bu 2
-\f[B]No matches\f[R]: If a pattern matches no files, a warning is logged
-and parsing continues
+\f[CR]include\f[R] takes one pattern or a list of patterns.
+Relative patterns are resolved against the directory of the main
+configuration file, not the working directory.
 .IP \(bu 2
-\f[B]Circular includes\f[R]: Detected and causes immediate error
+Wildcards (\f[CR]*\f[R], \f[CR]?\f[R], \f[CR][...]\f[R]) are expanded;
+the matching files of each pattern are read in alphabetical order.
+Directories matched by a wildcard are skipped.
 .IP \(bu 2
-\f[B]Maximum depth exceeded\f[R]: More than 10 levels of nesting causes
-an error
+A wildcard pattern that matches nothing only logs a warning (an empty
+drop\-in directory is normal); a pattern without wildcards that matches
+nothing is an error.
 .IP \(bu 2
-\f[B]File not found\f[R]: Individual file errors cause immediate failure
+Rules from included files are added after the rules of the main file.
+Rule names must be unique across all files, and the usual checks
+(duplicate bind addresses, access rule analysis) cover all files
+together.
 .IP \(bu 2
-\f[B]Permission denied\f[R]: Causes immediate error
+Included files are re\-read on SIGHUP, so a file added to an included
+directory becomes active with the next reload.
+.PP
+\f[B]Restrictions\f[R] (each is a configuration error):
+.IP \(bu 2
+An included file may not contain \f[CR]global\f[R], \f[CR]include\f[R]
+or any other top\-level key than \f[CR]rules\f[R].
+Global settings and the global access rules \- which apply to every
+forwarding rule \- stay in the main file, where they are reviewed in one
+place; an included file cannot loosen them.
+.IP \(bu 2
+Includes do not nest, and no file may be read twice (two patterns
+matching the same file, or a pattern matching the main file).
+.IP \(bu 2
+At most 1024 files can be included.
 .SS EXAMPLE CONFIGURATION
-.SS Legacy Format
 .IP
 .EX
-# rinetd\-uv.conf \- example configuration
-
-# Logging
-logfile /var/log/rinetd\-uv.log
-# logcommon  # Use Apache\-style logging (default: off)
-
-# PID file (default: /var/run/rinetd\-uv.pid)
-pidfile /var/run/rinetd\-uv.pid
-
-# Buffer size (1024\-1048576, default: 65536)
-buffersize 65536
-
-# Buffer pool configuration
-pool\-min\-free 64          # Min buffers to keep (0\-10000, default: 64)
-pool\-max\-free 1024        # Max buffers before trimming (1\-100000, default: 1024)
-pool\-trim\-delay 60000     # Trim delay in milliseconds (100\-300000, default: 60000)
-
-# DNS refresh interval (default: 600 seconds = 10 minutes)
-dns\-refresh 600
-
-# DNS multi\-IP load balancing (dns\-multi\-ip\-expand) is available only in the
-# YAML format; convert this file with tools/conf2yaml.py to use it.
-
-# Listen backlog (1\-65535, default: 128)
-listen\-backlog 128
-
-# Maximum UDP connections per forwarding rule (1\-1000000, default: 5000)
-max\-udp\-connections 5000
-
-# Status reporting
-statusfile /var/log/rinetd\-uv_status.json
-statusinterval 30         # Write interval in seconds (default: 30)
-statusformat json         # json or text (default: json)
-statsloginterval 60       # Log summary interval, 0 to disable (default: 60)
-
-# Global access control (before any forwarding rules)
-# Patterns: exact address or CIDR prefix (no wildcards). If any allow rule
-# exists, only matching clients may connect to any forwarding rule; deny rules
-# always take precedence over allow rules.
-allow 192.168.2.0/24
-allow 10.0.0.0/8
-deny 192.168.2.16/28
-allow fe80::/10
-allow 2001:db8::/32
-deny 2001:db8:bad::/48
-
-# Include other configuration files
-include /etc/rinetd\-uv.d/*.conf
-# include conf.d/servers.conf
-
-# TCP forwarding examples
-# Format: bindaddress bindport connectaddress connectport [options]
-# Options: [timeout=N,src=address,keepalive=on/off,dns\-refresh=N,mode=octal]
-0.0.0.0 80/tcp 192.168.1.10 8080/tcp
-192.168.0.1 https server.example.com 8443 [src=192.168.1.1]
-0.0.0.0 444 api.example.com 444 [dns\-refresh=60]
-:: http ipv6.google.com http
-
-# UDP forwarding example
-0.0.0.0 53/udp 8.8.8.8 53/udp [timeout=30]
-
-# Unix domain socket forwarding examples
-0.0.0.0 2375/tcp unix:/var/run/docker.sock
-unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
-
-# Per\-rule access control (applies to preceding forwarding rule)
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-.EE
-.SS YAML Format
-.IP
-.EX
-\f[I]# rinetd\-uv.yaml \- example configuration with load balancing\f[R]
+\f[I]# rinetd\-uv.yaml \- example configuration\f[R]
 
 global\f[B]:\f[R]
   \f[I]# Logging\f[R]
@@ -1639,7 +1399,7 @@ global\f[B]:\f[R]
 
   \f[I]# DNS configuration\f[R]
   dns_refresh\f[B]:\f[R] 600          # DNS refresh interval in seconds (default\f[B]: \f[R]600)
-  dns_multi_ip_expand\f[B]:\f[R] true\f[I] # Expand multi\-IP DNS to backends (default: true for YAML)\f[R]
+  dns_multi_ip_expand\f[B]:\f[R] true\f[I] # Expand multi\-IP DNS to backends (default: true)\f[R]
   dns_multi_ip_proto\f[B]:\f[R] ipv4  # ipv4, ipv6, or any (default\f[B]: \f[R]ipv4)
 
   \f[I]# Network settings\f[R]
@@ -1662,8 +1422,12 @@ global\f[B]:\f[R]
     deny\f[B]:\f[R]
       \f[B]\- \f[R]\(dq192.168.1.100\(dq
 
+\f[I]# More rule files (may contain only \(aqrules\(aq); a missing directory only warns\f[R]
+include\f[B]:\f[R]
+  \f[B]\- \f[R]\(dq/etc/rinetd\-uv.d/*.yaml\(dq
+
 rules\f[B]:\f[R]
-  \f[I]# Simple 1:1 forwarding (equivalent to legacy format)\f[R]
+  \f[I]# Simple 1:1 forwarding\f[R]
   \f[B]\- \f[R]name\f[B]:\f[R] simple\-forward
     bind\f[B]:\f[R] \(dq0.0.0.0:80/tcp\(dq
     connect\f[B]:\f[R] \(dq192.168.1.10:8080\(dq
@@ -1753,9 +1517,7 @@ This cannot be corrected; however, the log produced by
 .PP
 Two rules with the same effective source ip/port and different
 destination ip/port are not allowed.
-With YAML config file problem will be recognized on parsing stage, with
-legacy config you\(cqll get \(lqAddress already in use\(rq or similar
-error.
+Such a configuration is rejected when it is loaded.
 Note that \f[CR]0.0.0.0\f[R] (IPv4) and \f[CR]::\f[R] (IPv6) effectively
 mean the same (both would bind to \(lqany\(rq address).
 Checking may also fail on edge cases like unix: sockets accessed via
@@ -1771,15 +1533,19 @@ This is generally not a problem for well\-behaved clients and backends,
 but could be exploited in adversarial scenarios where an attacker
 deliberately sends data rapidly while receiving slowly.
 .SS Incompatibilities
-\f[B]rinetd\-uv\f[R] was meant as drop\-in replacement for
-\f[B]rinetd\f[R], although there are some differences
+\f[B]rinetd\-uv\f[R] started as a drop\-in replacement for
+\f[B]rinetd\f[R]; since 3.0 it is not one any more:
+.IP \(bu 2
+since 3.0 the configuration is YAML only; the line\-based format of the
+original \f[B]rinetd\f[R] is rejected at startup (convert it with
+\f[CR]tools/conf2yaml.py\f[R], see \f[B]CONFIGURATION\f[R])
 .IP \(bu 2
 logging format and behavior changed slightly: date is in the iso8601
 format (yyyy\-mm\-ddThh:mm:ss+tz:tz), for every connection 2 lines are
 logged \- one with `open' result and one with `done\-' result (this
 entry contains valid values for transferred data sizes)
 .IP \(bu 2
-\f[CR]pidlogfile\f[R] option was renamed to \f[CR]pidfile\f[R]
+the \f[CR]pidlogfile\f[R] option became \f[CR]pid_file\f[R]
 .IP \(bu 2
 since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the
 \f[CR]*\f[R] and \f[CR]?\f[R] wildcards of the original \f[B]rinetd\f[R]
@@ -1801,8 +1567,8 @@ Efficient handling of thousands of concurrent connections
 .IP \(bu 2
 Low CPU overhead per connection
 .PP
-Memory usage can be tuned via the \f[CR]buffersize\f[R] and
-\f[CR]pool\-*\f[R] options.
+Memory usage can be tuned via the \f[CR]buffer_size\f[R] and
+\f[CR]pool_*\f[R] options.
 Typical memory usage:
 .IP
 .EX
@@ -1813,8 +1579,8 @@ Total Memory = bufferSize × pool\-max\-free  (maximum pooled buffers)
 For high\-performance deployments, consider: \- Using larger buffer
 sizes (64 KB \- 128 KB) for better throughput \- Using smaller buffer
 sizes (2 KB \- 8 KB) when memory is constrained \- Tuning
-\f[CR]pool\-min\-free\f[R] to match typical concurrent connection count
-\- Setting \f[CR]pool\-trim\-delay\f[R] lower (10\-30 seconds) for
+\f[CR]pool_min_free\f[R] to match typical concurrent connection count \-
+Setting \f[CR]pool_trim_delay\f[R] lower (10\-30 seconds) for
 memory\-constrained systems
 .SS Operating system optimization
 There are assorted system\-level settings that may affect rinetd\-uv
@@ -1827,8 +1593,8 @@ local limit (\f[CR]ulimit \-n\f[R]) * global/kernel limit \- Linux:
 \f[CR]kern.maxfiles\f[R] and \f[CR]kern.maxfilesperproc\f[R]
 .SS Max network buffer size
 Rinetd\-uv sets both buffer sizes (send and receive, known as SO_SNDBUF
-and SO_RCVBUF) to twice the value of \f[CR]buffersize\f[R] configuration
-variable (2 x 64KB by default).
+and SO_RCVBUF) to twice the value of \f[CR]buffer_size\f[R]
+configuration variable (2 x 64KB by default).
 You may try to increase this value if required but operating system
 limits and behavior may affect possibility to manipulate that.
 .IP \(bu 2

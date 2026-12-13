@@ -15,8 +15,8 @@ Key features:
 - Health checking with passive failure detection
 - Allow/deny rules for access control
 - Periodic DNS refresh for dynamic backend addresses
-- YAML and classic rinetd.conf configuration formats
+- YAML configuration with include files
 - Zero-copy buffer forwarding with configurable buffer pools
 
-Maintains backward compatibility with the original rinetd configuration
-format.
+Configurations in the original rinetd format can be converted to YAML
+with the included tools/conf2yaml.py.

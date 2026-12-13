@@ -1,3 +1,4 @@
+import io
 import os
 import random
 import string
@@ -206,21 +207,47 @@ def calculate_checksum(data):
     """Calculate SHA256 checksum of data."""
     return hashlib.sha256(data).hexdigest()
 
+_CONF2YAML = None
+
+
+def _conf2yaml():
+    """tools/conf2yaml.py, loaded once as a module."""
+    global _CONF2YAML
+    if _CONF2YAML is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "conf2yaml.py")
+        spec = importlib.util.spec_from_file_location("conf2yaml", path)
+        _CONF2YAML = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_CONF2YAML)
+    return _CONF2YAML
+
+
 def create_rinetd_conf(rules, filename=None, logfile=None):
     """
-    Create a rinetd configuration file.
-    rules: list of strings, each representing a line in the config.
+    Create a rinetd configuration file from compact rule lines.
+
+    rules: list of strings in the pre-3.0 line format (forwarding rules such as
+    "0.0.0.0 8080 127.0.0.1 80 [timeout=5]", "allow 10.0.0.0/8", global options).
+    rinetd-uv 3.0 reads only YAML, so the lines are converted with
+    tools/conf2yaml.py (which this also tests) and written as YAML.
     logfile: optional path to a log file.
+    Returns the path of the YAML file.
     """
+    lines = ([f"logfile {logfile}"] if logfile else []) + list(rules)
+    conv = _conf2yaml()
+    parser = conv.LegacyConfigParser()
+    parser.parse_file(io.StringIO("\n".join(lines) + "\n"))
+    if parser.errors:
+        raise ValueError("test configuration cannot be converted:\n" + "\n".join(parser.errors))
+
     if filename is None:
-        fd, filename = tempfile.mkstemp(suffix='.conf', prefix='rinetd_test_')
+        fd, filename = tempfile.mkstemp(suffix='.yaml', prefix='rinetd_test_')
         os.close(fd)
+    elif filename.endswith('.conf'):
+        filename = filename[:-5] + '.yaml'
 
     with open(filename, 'w') as f:
-        if logfile:
-            f.write(f"logfile {logfile}\n")
-        for rule in rules:
-            f.write(f"{rule}\n")
+        f.write(conv.generate_yaml(parser) + "\n")
 
     return filename
 

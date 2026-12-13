@@ -55,7 +55,8 @@ struct _yaml_config {
 };
 
 /* Check if a file is a YAML configuration file (by extension) */
-int yaml_config_is_yaml_file(const char *filename);
+/* 1 for a pre-3.0 legacy file name (*.conf), which is no longer supported */
+int yaml_config_is_legacy_file(const char *filename);
 
 /* Parse a YAML configuration file
  * Returns: YamlConfig structure on success, NULL on error

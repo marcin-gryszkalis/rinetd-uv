@@ -227,18 +227,23 @@ def rinetd(request, rinetd_path, tmp_path):
 
         cmd.extend([rinetd_path, "-f", "-c", config_file])
 
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            universal_newlines=True
-        )
+        # Output goes to files, not pipes: nobody reads a pipe while the test runs, and
+        # once its buffer (64 KB) is full rinetd blocks in write() - e.g. at startup,
+        # which logs a line per rule.
+        out_path = tmp_path / f"{test_name}.rinetd.out"
+        err_path = tmp_path / f"{test_name}.rinetd.err"
+        with open(out_path, "w") as out_f, open(err_path, "w") as err_f:
+            process = subprocess.Popen(cmd, stdout=out_f, stderr=err_f, universal_newlines=True)
+
+        def read_output():
+            return out_path.read_text(errors="replace"), err_path.read_text(errors="replace")
+        process.read_output = read_output
 
         # Give it a moment to start
         time.sleep(0.2)
 
         if process.poll() is not None:
-            stdout, stderr = process.communicate()
+            stdout, stderr = read_output()
             pytest.fail(f"rinetd failed to start:\nStdout: {stdout}\nStderr: {stderr}")
 
         return process
@@ -256,15 +261,7 @@ def rinetd(request, rinetd_path, tmp_path):
                 process.wait()
 
         # Capture output for debugging
-        stdout_output = ""
-        stderr_output = ""
-        try:
-            if process.stdout and not process.stdout.closed:
-                stdout_output = process.stdout.read()
-            if process.stderr and not process.stderr.closed:
-                stderr_output = process.stderr.read()
-        except ValueError:
-            pass
+        stdout_output, stderr_output = process.read_output()
 
         if stdout_output:
             print(f"\n[rinetd stdout]:\n{stdout_output}")

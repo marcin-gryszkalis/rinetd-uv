@@ -11,7 +11,7 @@ Tests two key properties of rinetd-uv under simultaneous load:
      transfers finish before the next reload (testing clean rule removal) and
      half survive across it (testing that active connections are not severed).
 
-Both the legacy .conf format and YAML format are tested.
+The configuration is written in YAML (the only format since 3.0).
 
 All tunables are defined at the top of this file.
 """
@@ -148,37 +148,14 @@ class ActiveCycleRule:
 # ACL helpers
 # ============================================================
 
-def _acl_legacy(rng: random.Random, always_allow=None, catchall_deny: bool = True) -> list:
-    """
-    Build a list of ``allow`` / ``deny`` lines for a legacy .conf rule block.
-
-    Patterns in always_allow are inserted first so test clients are never
-    blocked by subsequent noise.  0–4 random noise patterns from non-test
-    address ranges follow.
-
-    ``catchall_deny=True`` appends ``deny 0.0.0.0/0`` and ``deny ::/0`` as a final guard – suitable for
-    per-rule blocks.  Set it to ``False`` for the *global* block, because
-    rinetd's 4-pass ACL evaluates global-deny rules *before* per-rule-allow
-    rules, so a global catch-all deny would reject every connection regardless of
-    any per-rule ``allow`` entries.
-    """
-    lines = []
-    for pat in (always_allow or []):
-        lines.append(f"allow {pat}")
-    for pat in rng.sample(_NOISE_RANGES, rng.randint(0, min(4, len(_NOISE_RANGES)))):
-        lines.append(f"{rng.choice(['allow', 'deny'])} {pat}")
-    if catchall_deny:
-        lines += ["deny 0.0.0.0/0", "deny ::/0"]
-    return lines
-
-
 def _acl_yaml(rng: random.Random, always_allow=None, catchall_deny: bool = True):
     """
     Build ``(allow_list, deny_list)`` tuples for a YAML ``access:`` section.
 
     ``catchall_deny`` controls whether ``0.0.0.0/0`` and ``::/0`` are appended to the deny list.
-    Same reasoning as for ``_acl_legacy``: omit it in the global block to
-    avoid blocking test clients at the global-deny pass.
+    Omit it in the global block: rinetd's 4-pass ACL evaluates global-deny
+    rules before per-rule-allow rules, so a global catch-all deny would reject
+    every connection regardless of any per-rule ``allow`` entries.
     """
     allow = list(always_allow or [])
     deny = []
@@ -279,70 +256,6 @@ def _validate_event_log(log_file: str, min_data_connections: int) -> None:
 # Config writers
 # ============================================================
 
-def _write_legacy_config(
-    config_path: str,
-    rng: random.Random,
-    pair_rules: list,
-    extra_rules: list,
-    status_file: str,
-    log_file: str,
-) -> None:
-    """
-    Write a rinetd legacy .conf file with all required directives.
-
-    pair_rules are permanent across reload cycles; extra_rules are the current
-    set of active cycling rules (changes on each reload).  Both are lists of
-    (listen_ip, listen_port, backend_ip, backend_port).
-
-    Per-rule ACLs on pair rules always allow ``127.0.0.0/24`` first so test
-    clients are never blocked.  Cycling rule ACLs are also client-permissive
-    since they carry real traffic from the same address range.
-    """
-    lines = [
-        f"logfile {log_file}",
-        f"statusfile {status_file}",
-        f"statusinterval {STATUS_INTERVAL}",
-        "statusformat json",
-        f"statsloginterval {STATS_LOG_INTERVAL}",
-        f"pool-min-free {POOL_MIN_FREE}",
-        f"pool-max-free {POOL_MAX_FREE}",
-        f"pool-trim-delay {POOL_TRIM_DELAY}",
-        "",
-    ]
-    # Global access rules – always allow test clients as a safety net.
-    # catchall_deny=False: rinetd's 4-pass ACL runs global-deny BEFORE
-    # per-rule-allow, so a global catch-all deny would block all connections
-    # even if per-rule blocks explicitly allow the client.
-    lines += _acl_legacy(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
-    lines.append("")
-
-    for listen_ip, listen_port, backend_ip, backend_port in pair_rules:
-        ct = rng.randint(CONNECT_TIMEOUT_MIN, CONNECT_TIMEOUT_MAX)
-        lines.append(
-            f"{listen_ip} {listen_port} {backend_ip} {backend_port}"
-            f" [connect-timeout={ct}]"
-        )
-        # Per-rule ACL: must always permit test clients (127.x.x.x).
-        # catchall_deny=False: rinetd pass 4 (per-rule deny) fires AFTER
-        # pass 3 (per-rule allow) and independently of it, so a catch-all deny
-        # would block 127.0.0.1 even though it matched "allow 127.0.0.0/24".
-        lines += _acl_legacy(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
-        lines.append("")
-
-    for listen_ip, listen_port, backend_ip, backend_port in extra_rules:
-        ct = rng.randint(CONNECT_TIMEOUT_MIN, CONNECT_TIMEOUT_MAX)
-        lines.append(
-            f"{listen_ip} {listen_port} {backend_ip} {backend_port}"
-            f" [connect-timeout={ct}]"
-        )
-        # Cycling rules also carry real traffic from 127.0.0.x clients.
-        lines += _acl_legacy(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
-        lines.append("")
-
-    with open(config_path, "w") as fh:
-        fh.write("\n".join(lines) + "\n")
-
-
 def _write_yaml_config(
     config_path: str,
     rng: random.Random,
@@ -352,13 +265,13 @@ def _write_yaml_config(
     log_file: str,
 ) -> None:
     """
-    Write a rinetd YAML configuration file equivalent to ``_write_legacy_config``.
+    Write a rinetd YAML configuration file.
 
     Rule names are derived from the listen port (e.g. ``pair-20000``,
     ``extra-45007``) which guarantees uniqueness across reload cycles since
     port numbers are assigned monotonically and never reused.
     """
-    # catchall_deny=False: same reasoning as _write_legacy_config – global
+    # catchall_deny=False: global
     # deny rules fire before per-rule allow rules in rinetd's 4-pass ACL.
     g_allow, g_deny = _acl_yaml(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
 
@@ -392,7 +305,7 @@ def _write_yaml_config(
 
     for listen_ip, listen_port, backend_ip, backend_port in pair_rules:
         ct = rng.randint(CONNECT_TIMEOUT_MIN, CONNECT_TIMEOUT_MAX)
-        # catchall_deny=False: same independent-pass reasoning as legacy format.
+        # catchall_deny=False: per-rule allow and deny are independent passes.
         r_allow, r_deny = _acl_yaml(rng, always_allow=["127.0.0.0/24"], catchall_deny=False)
         lines += [
             f"  - name: pair-{listen_port}",
@@ -713,7 +626,7 @@ def _run_sighup_stress_test(
     """
     Core SIGHUP stress test implementation shared by both config-format variants.
 
-    ``write_fn`` is either ``_write_legacy_config`` or ``_write_yaml_config``.
+    ``write_fn`` writes the configuration (``_write_yaml_config``).
     ``config_ext`` is ``"conf"`` or ``"yaml"`` (used to name the config file so
     rinetd picks the correct parser).
     """
@@ -1065,26 +978,6 @@ def use_valgrind(request):
 # ============================================================
 # Test functions – one per config format
 # ============================================================
-
-@pytest.mark.expect_rinetd_errors
-@pytest.mark.reload
-@pytest.mark.parametrize("num_pairs,is_quick", [
-    pytest.param(10, True, marks=pytest.mark.quick),
-    pytest.param(50, False),
-    pytest.param(100, False),
-    pytest.param(500, False, marks=pytest.mark.slow),
-])
-def test_stress_sighup_reload_legacy(rinetd_path, num_pairs, is_quick, tmp_path, use_valgrind):
-    """
-    SIGHUP stress test using legacy .conf configuration format.
-
-    See module docstring and _run_sighup_stress_test for full description.
-    """
-    _run_sighup_stress_test(
-        rinetd_path, num_pairs, is_quick, tmp_path,
-        _write_legacy_config, "conf", use_valgrind,
-    )
-
 
 @pytest.mark.expect_rinetd_errors
 @pytest.mark.reload

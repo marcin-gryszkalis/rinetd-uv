@@ -11,7 +11,6 @@
 #   - CMake >= 3.14
 #   - libuv >= 1.0 (pkg-config: libuv)
 #   - libyaml (pkg-config: yaml-0.1)
-#   - Optional: leg (for regenerating parse.c from parse.peg)
 
 cmake_minimum_required(VERSION 3.14)
 
@@ -65,7 +64,6 @@ configure_file(
 set(RINETD_SOURCES
     src/rinetd.c
     src/log.c
-    src/parse.c
     src/match.c
     src/net.c
     src/dns_refresh.c
@@ -80,7 +78,6 @@ set(RINETD_SOURCES
 set(RINETD_HEADERS
     src/rinetd.h
     src/log.h
-    src/parse.h
     src/match.h
     src/net.h
     src/dns_refresh.h
@@ -91,20 +88,6 @@ set(RINETD_HEADERS
     src/stats.h
     src/types.h
 )
-
-# Optional: Regenerate parse.c from parse.peg if leg is available
-find_program(LEG_EXECUTABLE leg)
-if(LEG_EXECUTABLE)
-    add_custom_command(
-        OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/src/parse.c"
-        COMMAND ${LEG_EXECUTABLE} -o "${CMAKE_CURRENT_SOURCE_DIR}/src/parse.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/parse.peg"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/parse.peg"
-        COMMENT "Generating parse.c from parse.peg using leg"
-        VERBATIM
-    )
-else()
-    message(STATUS "leg not found - will use existing parse.c (regeneration disabled)")
-endif()
 
 # Create executable
 add_executable(rinetd-uv ${RINETD_SOURCES} ${RINETD_HEADERS})
@@ -161,8 +144,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rinetd-uv.8")
 endif()
 
 # Install example config to sysconfdir
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rinetd-uv.conf")
-    install(FILES rinetd-uv.conf DESTINATION ${CMAKE_INSTALL_SYSCONFDIR})
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rinetd-uv.yaml")
+    install(FILES rinetd-uv.yaml DESTINATION ${CMAKE_INSTALL_SYSCONFDIR})
 endif()
 
 # ============================================================================
@@ -189,7 +172,7 @@ if(PANDOC_EXECUTABLE AND BASH_EXECUTABLE)
         VERBATIM
     )
 
-    # docs-conf: Extract example configs from DOCUMENTATION.md
+    # docs-conf: Extract the example config from DOCUMENTATION.md
     add_custom_target(docs-conf
         COMMAND ${BASH_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/generate-conf.sh"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

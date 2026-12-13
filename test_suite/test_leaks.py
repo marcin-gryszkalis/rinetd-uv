@@ -77,15 +77,7 @@ def test_memory_leaks_tcp(rinetd, tcp_echo_server, request):
         proc.wait()
 
     # Capture Valgrind output
-    stdout_output = ""
-    stderr_output = ""
-    try:
-        if proc.stdout and not proc.stdout.closed:
-            stdout_output = proc.stdout.read()
-        if proc.stderr and not proc.stderr.closed:
-            stderr_output = proc.stderr.read()
-    except ValueError:
-        pass
+    stdout_output, stderr_output = proc.read_output()
 
     # Parse and verify Valgrind results
     valgrind_result = parse_valgrind_output(stderr_output)
@@ -143,12 +135,7 @@ def test_memory_leaks_udp(rinetd, udp_echo_server, request):
         proc.kill()
         proc.wait()
 
-    stderr_output = ""
-    try:
-        if proc.stderr and not proc.stderr.closed:
-            stderr_output = proc.stderr.read()
-    except ValueError:
-        pass
+    _, stderr_output = proc.read_output()
 
     valgrind_result = parse_valgrind_output(stderr_output)
 
@@ -192,12 +179,7 @@ def test_memory_leaks_rapid_connections(rinetd, tcp_echo_server, request):
         proc.kill()
         proc.wait()
 
-    stderr_output = ""
-    try:
-        if proc.stderr and not proc.stderr.closed:
-            stderr_output = proc.stderr.read()
-    except ValueError:
-        pass
+    _, stderr_output = proc.read_output()
 
     valgrind_result = parse_valgrind_output(stderr_output)
 

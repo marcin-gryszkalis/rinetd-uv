@@ -4,7 +4,7 @@
 
 Originally by Thomas Boutell and Sam Hocevar. Rewritten to libuv by Marcin Gryszkalis with help from contributors and LLMs.
 
-This implementation maintains backward compatibility with the original rinetd configuration format while providing significantly improved performance through modern event-driven I/O.
+This implementation provides significantly improved performance through modern event-driven I/O. Since 3.0 it is configured in YAML; configurations in the original rinetd format can be converted with `tools/conf2yaml.py`.
 
 Released under the terms of the GNU General Public License, version 2 or later.
 

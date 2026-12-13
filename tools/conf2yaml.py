@@ -30,137 +30,190 @@ class LegacyConfigParser:
         self.global_allow = []
         self.global_deny = []
         self.warnings = []
+        self.errors = []            # lines that could not be converted (conversion fails)
+        self.current_line = 0
         self.include_depth = 0
         self.included_files = set()  # Canonical paths for circular detection
         self.current_file = None
 
+    def error(self, message):
+        where = f"{self.current_file or '<stdin>'}:{self.current_line}"
+        self.errors.append(f"ERROR: {where}: {message}")
+
     def parse_line(self, line):
-        """Parse a single configuration line."""
+        """Parse a single configuration line.
+
+        A line that cannot be converted is an error, never silently dropped:
+        a lost allow/deny or rule would change what the converted file permits."""
         # Remove comments
         line = re.sub(r'#.*$', '', line).strip()
         if not line:
             return
+        keyword = line.split()[0]
+        known = ('logfile', 'pidfile', 'logcommon', 'buffersize', 'dns-refresh', 'dns-multi-ip-expand',
+                 'dns-multi-ip-proto', 'connect-timeout', 'listen-backlog', 'max-udp-connections',
+                 'pool-min-free', 'pool-max-free', 'pool-trim-delay', 'statusfile', 'statusinterval',
+                 'statusformat', 'statsloginterval', 'include', 'allow', 'deny')
+        if keyword in known and keyword != 'logcommon' and len(line.split()) < 2:
+            self.error(f"missing value: {line}")
+            return
 
         # Parse global options
-        if line.startswith('logfile'):
-            match = re.match(r'logfile\s+(\S+)', line)
+        if keyword == 'logfile':
+            match = re.fullmatch(r'logfile\s+("[^"]+"|[^\s"]+)', line)
             if match:
-                self.global_options['log_file'] = match.group(1)
+                self.global_options['log_file'] = match.group(1).strip('"')
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('pidfile'):
-            match = re.match(r'pidfile\s+(\S+)', line)
+        if keyword == 'pidfile':
+            match = re.fullmatch(r'pidfile\s+("[^"]+"|[^\s"]+)', line)
             if match:
-                self.global_options['pid_file'] = match.group(1)
+                self.global_options['pid_file'] = match.group(1).strip('"')
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('logcommon'):
+        if keyword == 'logcommon':
             self.global_options['log_common'] = True
             return
 
-        if line.startswith('buffersize'):
-            match = re.match(r'buffersize\s+(\d+)', line)
+        if keyword == 'buffersize':
+            match = re.fullmatch(r'buffersize\s+(\d+)', line)
             if match:
                 self.global_options['buffer_size'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('dns-refresh'):
-            match = re.match(r'dns-refresh\s+(\d+)', line)
+        if keyword == 'dns-refresh':
+            match = re.fullmatch(r'dns-refresh\s+(\d+)', line)
             if match:
                 self.global_options['dns_refresh'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('dns-multi-ip-expand'):
-            match = re.match(r'dns-multi-ip-expand\s+(\S+)', line)
+        if keyword == 'dns-multi-ip-expand':
+            match = re.fullmatch(r'dns-multi-ip-expand\s+(\S+)', line)
             if match:
                 val = match.group(1).lower()
-                self.global_options['dns_multi_ip_expand'] = val in ('on', 'true', '1', 'yes')
+                if val not in ('on', 'off'):
+                    self.error(f"invalid dns-multi-ip-expand value: {val}")
+                self.global_options['dns_multi_ip_expand'] = val == 'on'
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('dns-multi-ip-proto'):
-            match = re.match(r'dns-multi-ip-proto\s+(\S+)', line)
+        if keyword == 'dns-multi-ip-proto':
+            match = re.fullmatch(r'dns-multi-ip-proto\s+(\S+)', line)
             if match:
                 self.global_options['dns_multi_ip_proto'] = match.group(1).lower()
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('connect-timeout'):
-            match = re.match(r'connect-timeout\s+(\d+)', line)
+        if keyword == 'connect-timeout':
+            match = re.fullmatch(r'connect-timeout\s+(\d+)', line)
             if match:
                 self.global_options['connect_timeout'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('listen-backlog'):
-            match = re.match(r'listen-backlog\s+(\d+)', line)
+        if keyword == 'listen-backlog':
+            match = re.fullmatch(r'listen-backlog\s+(\d+)', line)
             if match:
                 self.global_options['listen_backlog'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('max-udp-connections'):
-            match = re.match(r'max-udp-connections\s+(\d+)', line)
+        if keyword == 'max-udp-connections':
+            match = re.fullmatch(r'max-udp-connections\s+(\d+)', line)
             if match:
                 self.global_options['max_udp_connections'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('pool-min-free'):
-            match = re.match(r'pool-min-free\s+(\d+)', line)
+        if keyword == 'pool-min-free':
+            match = re.fullmatch(r'pool-min-free\s+(\d+)', line)
             if match:
                 self.global_options['pool_min_free'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('pool-max-free'):
-            match = re.match(r'pool-max-free\s+(\d+)', line)
+        if keyword == 'pool-max-free':
+            match = re.fullmatch(r'pool-max-free\s+(\d+)', line)
             if match:
                 self.global_options['pool_max_free'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('pool-trim-delay'):
-            match = re.match(r'pool-trim-delay\s+(\d+)', line)
+        if keyword == 'pool-trim-delay':
+            match = re.fullmatch(r'pool-trim-delay\s+(\d+)', line)
             if match:
                 self.global_options['pool_trim_delay'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
         # Status reporting options
-        if line.startswith('statusfile'):
-            match = re.match(r'statusfile\s+(\S+)', line)
+        if keyword == 'statusfile':
+            match = re.fullmatch(r'statusfile\s+("[^"]+"|[^\s"]+)', line)
             if match:
                 if 'status' not in self.global_options:
                     self.global_options['status'] = {}
                 self.global_options['status']['file'] = match.group(1).strip('"')
                 self.global_options['status']['enabled'] = True
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('statusinterval'):
-            match = re.match(r'statusinterval\s+(\d+)', line)
+        if keyword == 'statusinterval':
+            match = re.fullmatch(r'statusinterval\s+(\d+)', line)
             if match:
                 if 'status' not in self.global_options:
                     self.global_options['status'] = {}
                 self.global_options['status']['interval'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('statusformat'):
-            match = re.match(r'statusformat\s+(\S+)', line)
+        if keyword == 'statusformat':
+            match = re.fullmatch(r'statusformat\s+(\S+)', line)
             if match:
                 if 'status' not in self.global_options:
                     self.global_options['status'] = {}
                 self.global_options['status']['format'] = match.group(1)
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('statsloginterval'):
-            match = re.match(r'statsloginterval\s+(\d+)', line)
+        if keyword == 'statsloginterval':
+            match = re.fullmatch(r'statsloginterval\s+(\d+)', line)
             if match:
                 self.global_options['stats_log_interval'] = int(match.group(1))
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('include'):
-            match = re.match(r'include\s+(.+)', line)
+        if keyword == 'include':
+            match = re.fullmatch(r'include\s+(.+)', line)
             if match:
                 pattern = match.group(1).strip().strip('"')
                 self.process_include(pattern)
+            else:
+                self.error(f"invalid value: {line}")
             return
 
         # Parse allow/deny rules
-        if line.startswith('allow'):
-            match = re.match(r'allow\s+(.+)', line)
+        if keyword == 'allow':
+            match = re.fullmatch(r'allow\s+(.+)', line)
             if match:
                 pattern = match.group(1).strip()
                 if self.current_rule:
@@ -169,10 +222,12 @@ class LegacyConfigParser:
                     self.current_rule['access']['allow'].append(pattern)
                 else:
                     self.global_allow.append(pattern)
+            else:
+                self.error(f"invalid value: {line}")
             return
 
-        if line.startswith('deny'):
-            match = re.match(r'deny\s+(.+)', line)
+        if keyword == 'deny':
+            match = re.fullmatch(r'deny\s+(.+)', line)
             if match:
                 pattern = match.group(1).strip()
                 if self.current_rule:
@@ -181,6 +236,8 @@ class LegacyConfigParser:
                     self.current_rule['access']['deny'].append(pattern)
                 else:
                     self.global_deny.append(pattern)
+            else:
+                self.error(f"invalid value: {line}")
             return
 
         # Parse server rule: bind_addr bind_port connect_addr connect_port [options]
@@ -191,7 +248,10 @@ class LegacyConfigParser:
         options = {}
         for opt in options_str.split(','):
             opt = opt.strip()
+            if not opt:
+                continue
             if '=' not in opt:
+                self.error(f"invalid rule option: {opt}")
                 continue
             key, value = opt.split('=', 1)
             key = key.strip()
@@ -208,6 +268,8 @@ class LegacyConfigParser:
                 options['connect_timeout'] = int(value)
             elif key == 'mode':
                 options['mode'] = value
+            else:
+                self.error(f"unknown rule option: {key}")
         return options
 
     def parse_server_rule(self, line):
@@ -223,6 +285,7 @@ class LegacyConfigParser:
 
         parts = line.split()
         if len(parts) < 2:
+            self.error(f"unrecognized line: {line}")
             return
 
         # Determine bind address and port based on unix: prefix
@@ -232,20 +295,28 @@ class LegacyConfigParser:
             remaining = parts[1:]
         else:
             if len(parts) < 3:
+                self.error(f"incomplete forwarding rule: {line}")
                 return
             bind_port = parts[1]
             remaining = parts[2:]
 
         # Determine connect address and port
         if not remaining:
+            self.error(f"incomplete forwarding rule: {line}")
             return
         connect_addr = remaining[0]
         if connect_addr.startswith('unix:'):
             connect_port = None
+            extra = remaining[1:]
         else:
             if len(remaining) < 2:
+                self.error(f"incomplete forwarding rule: {line}")
                 return
             connect_port = remaining[1]
+            extra = remaining[2:]
+        if extra:
+            self.error(f"unexpected text after forwarding rule: {' '.join(extra)}")
+            return
 
         # Determine protocol from port (default tcp)
         protocol = 'tcp'
@@ -336,24 +407,27 @@ class LegacyConfigParser:
         self.current_file = filename
         self.include_depth += 1
 
+        saved_line = self.current_line
         with open(filename, 'r') as f:
-            for line in f:
+            for self.current_line, line in enumerate(f, 1):
                 self.parse_line(line)
 
+        self.current_line = saved_line
         self.current_file = saved_file
         self.include_depth -= 1
 
     def parse_file(self, f):
         """Parse from a file object (stdin or opened file)."""
-        for line in f:
+        for self.current_line, line in enumerate(f, 1):
             self.parse_line(line)
 
 
 def quote_if_needed(s):
-    """Quote a string if it contains special YAML characters."""
-    if any(c in s for c in ':{}[]&*#?|-><!%@`"\''):
-        return f'"{s}"'
-    return s
+    """Quote a string if YAML could read it as anything but this plain string."""
+    s = str(s)
+    if s and s == s.strip() and not any(c in s for c in ':{}[]&*#?|-><!%@`"\'\\,'):
+        return s
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
 def generate_yaml(parser):
@@ -368,6 +442,10 @@ def generate_yaml(parser):
         lines.append(f"# {warning}")
     if parser.warnings:
         lines.append("")
+
+    # Legacy files never expanded multi-IP names (YAML does by default): keep
+    # the old behaviour unless the file asked for expansion explicitly.
+    parser.global_options.setdefault('dns_multi_ip_expand', False)
 
     # Global section
     if parser.global_options or parser.global_allow or parser.global_deny:
@@ -474,6 +552,11 @@ def main():
     # Print warnings to stderr
     for warning in config_parser.warnings:
         print(warning, file=sys.stderr)
+    if config_parser.errors:
+        for error in config_parser.errors:
+            print(error, file=sys.stderr)
+        print(f"conversion failed: {len(config_parser.errors)} line(s) could not be converted", file=sys.stderr)
+        sys.exit(1)
 
     print(generate_yaml(config_parser))
 

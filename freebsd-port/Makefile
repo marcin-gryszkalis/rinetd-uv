@@ -24,12 +24,9 @@ USE_RC_SUBR=	rinetd-uv
 
 PLIST_FILES=	sbin/rinetd-uv \
 				share/man/man8/rinetd-uv.8.gz \
-				"@sample etc/rinetd-uv.conf.sample" \
-				etc/rinetd-uv.yaml.sample
+				"@sample etc/rinetd-uv.yaml.sample"
 
 post-install:
-		@${MV} ${STAGEDIR}${PREFIX}/etc/rinetd-uv.conf \
-				${STAGEDIR}${PREFIX}/etc/rinetd-uv.conf.sample
 		@${MV} ${STAGEDIR}${PREFIX}/etc/rinetd-uv.yaml \
 				${STAGEDIR}${PREFIX}/etc/rinetd-uv.yaml.sample
 

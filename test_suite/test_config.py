@@ -2,6 +2,7 @@ import pytest
 import socket
 import os
 import time
+import signal
 import subprocess
 from .utils import get_free_port, wait_for_port, create_rinetd_conf
 
@@ -166,232 +167,142 @@ def test_keepalive(rinetd, tcp_echo_server):
         s.send(b"test")
         assert s.recv(4) == b"test"
 
-def test_include_directive(rinetd, tcp_echo_server, tmp_path):
-    """Test basic single file include."""
-    rinetd_port = get_free_port()
-    include_file = str(tmp_path / "included.conf")
+# === YAML include ===
+# The main file lists patterns under 'include'; included files may contain only 'rules'.
 
-    with open(include_file, 'w') as f:
-        f.write(f"0.0.0.0 {rinetd_port} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n")
-
-    rules = [
-        f"include \"{include_file}\""
-    ]
-
-    rinetd(rules)
-    assert wait_for_port(rinetd_port)
-
-    with socket.create_connection(('127.0.0.1', rinetd_port), timeout=2) as s:
-        s.send(b"test")
-        assert s.recv(4) == b"test"
+def _rule_yaml(name, port, echo):
+    return (f"rules:\n  - name: {name}\n    bind: \"127.0.0.1:{port}/tcp\"\n"
+            f"    connect: \"{echo.host}:{echo.actual_port}\"\n")
 
 
-def test_include_wildcard(rinetd, tcp_echo_server, tmp_path):
-    """Test wildcard pattern include (include *.conf)."""
-    port1 = get_free_port()
-    port2 = get_free_port()
-    port3 = get_free_port()
+@pytest.fixture
+def yaml_main(rinetd_path, tmp_path):
+    """Write a main YAML file (plus other files) and start rinetd on it."""
+    procs = []
 
-    # Create a subdirectory with multiple config files
-    include_dir = tmp_path / "includes"
-    include_dir.mkdir()
+    def _start(main_text, files=None):
+        for rel, text in (files or {}).items():
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        main = tmp_path / "main.yaml"
+        main.write_text(main_text)
+        proc = subprocess.Popen([rinetd_path, "-f", "-c", str(main)], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        procs.append(proc)
+        return proc
 
-    # Create multiple config files to be included
-    (include_dir / "server1.conf").write_text(
-        f"0.0.0.0 {port1} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n"
-    )
-    (include_dir / "server2.conf").write_text(
-        f"0.0.0.0 {port2} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n"
-    )
-    (include_dir / "server3.conf").write_text(
-        f"0.0.0.0 {port3} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n"
-    )
-
-    rules = [
-        f"include \"{include_dir}/*.conf\""
-    ]
-
-    rinetd(rules)
-
-    # All three ports should be listening
-    for port in [port1, port2, port3]:
-        assert wait_for_port(port), f"Port {port} should be open"
-        with socket.create_connection(('127.0.0.1', port), timeout=2) as s:
-            s.send(b"test")
-            assert s.recv(4) == b"test"
+    yield _start
+    for proc in procs:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
-def test_include_nested(rinetd, tcp_echo_server, tmp_path):
-    """Test nested includes (3 levels: A -> B -> C)."""
-    port1 = get_free_port()
-    port2 = get_free_port()
-    port3 = get_free_port()
-
-    # Create level 3 (deepest)
-    level3 = tmp_path / "level3.conf"
-    level3.write_text(f"0.0.0.0 {port3} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n")
-
-    # Create level 2 (includes level 3)
-    level2 = tmp_path / "level2.conf"
-    level2.write_text(
-        f"0.0.0.0 {port2} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n"
-        f"include \"{level3}\"\n"
-    )
-
-    # Create level 1 (includes level 2)
-    level1 = tmp_path / "level1.conf"
-    level1.write_text(
-        f"0.0.0.0 {port1} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n"
-        f"include \"{level2}\"\n"
-    )
-
-    rules = [
-        f"include \"{level1}\""
-    ]
-
-    rinetd(rules)
-
-    # All three ports should be listening
-    for port in [port1, port2, port3]:
-        assert wait_for_port(port), f"Port {port} should be open"
-        with socket.create_connection(('127.0.0.1', port), timeout=2) as s:
-            s.send(b"test")
-            assert s.recv(4) == b"test"
-
-
-def test_include_circular_detection(rinetd_path, tmp_path):
-    """Test circular include detection (A -> B -> A should fail)."""
-    port1 = get_free_port()
-    port2 = get_free_port()
-
-    file_a = tmp_path / "circular_a.conf"
-    file_b = tmp_path / "circular_b.conf"
-
-    # A includes B
-    file_a.write_text(
-        f"0.0.0.0 {port1} 127.0.0.1 9999\n"
-        f"include \"{file_b}\"\n"
-    )
-
-    # B includes A (circular)
-    file_b.write_text(
-        f"0.0.0.0 {port2} 127.0.0.1 9998\n"
-        f"include \"{file_a}\"\n"
-    )
-
-    # Start rinetd directly (not using fixture as we expect failure)
-    proc = subprocess.Popen(
-        [rinetd_path, "-c", str(file_a), "-f"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True
-    )
-
+def _echo_ok(port):
     try:
-        stdout, stderr = proc.communicate(timeout=2.0)
-        # Process should exit with error
-        assert proc.returncode != 0, "rinetd should fail with circular include"
-        assert "circular include" in stderr.lower(), f"Expected 'circular include' error, got: {stderr}"
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        pytest.fail("rinetd should have failed quickly with circular include error")
-
-
-def test_include_max_depth(rinetd_path, tmp_path):
-    """Test maximum include depth limit (default is 10, try 11 levels)."""
-    # Create 11 levels of nested includes (exceeds max depth of 10)
-    files = []
-    for i in range(11, 0, -1):
-        f = tmp_path / f"deep_{i:02d}.conf"
-        files.append(f)
-
-    # Write files from deepest to shallowest
-    for i, f in enumerate(files):
-        port = get_free_port()
-        if i == 0:
-            # Deepest file - no include
-            f.write_text(f"0.0.0.0 {port} 127.0.0.1 9999\n")
-        else:
-            # Include the previous (deeper) file
-            f.write_text(
-                f"0.0.0.0 {port} 127.0.0.1 9999\n"
-                f"include \"{files[i-1]}\"\n"
-            )
-
-    # Start with the shallowest file (which starts the chain of 11 includes)
-    main_file = files[-1]
-
-    proc = subprocess.Popen(
-        [rinetd_path, "-c", str(main_file), "-f"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True
-    )
-
-    try:
-        stdout, stderr = proc.communicate(timeout=2.0)
-        # Process should exit with error
-        assert proc.returncode != 0, "rinetd should fail with max depth exceeded"
-        assert "maximum include depth" in stderr.lower() or "max" in stderr.lower(), \
-            f"Expected max depth error, got: {stderr}"
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        pytest.fail("rinetd should have failed quickly with max depth error")
-
-
-def test_include_relative_path(rinetd, tcp_echo_server, tmp_path):
-    """Test relative path resolution (paths relative to including file)."""
-    port1 = get_free_port()
-    port2 = get_free_port()
-
-    # Create subdirectory structure
-    subdir = tmp_path / "subdir"
-    subdir.mkdir()
-
-    # Child config in subdirectory
-    child = subdir / "child.conf"
-    child.write_text(f"0.0.0.0 {port2} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n")
-
-    # Parent config uses relative path to include child
-    parent = tmp_path / "parent.conf"
-    parent.write_text(
-        f"0.0.0.0 {port1} {tcp_echo_server.host} {tcp_echo_server.actual_port}\n"
-        f"include \"subdir/child.conf\"\n"
-    )
-
-    rules = [
-        f"include \"{parent}\""
-    ]
-
-    rinetd(rules)
-
-    # Both ports should be listening
-    for port in [port1, port2]:
-        assert wait_for_port(port), f"Port {port} should be open"
         with socket.create_connection(('127.0.0.1', port), timeout=2) as s:
             s.send(b"test")
-            assert s.recv(4) == b"test"
+            return s.recv(4) == b"test"
+    except OSError:
+        return False
 
 
-@pytest.mark.expect_rinetd_errors
-def test_include_no_match_warning(rinetd, tcp_echo_server, tmp_path):
-    """Test that non-matching wildcard pattern logs warning but continues."""
-    rinetd_port = get_free_port()
+def _fails(proc):
+    try:
+        out, _ = proc.communicate(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        out, _ = proc.communicate()
+        return False, out
+    return proc.returncode != 0, out
 
-    rules = [
-        f"0.0.0.0 {rinetd_port} {tcp_echo_server.host} {tcp_echo_server.actual_port}",
-        f"include \"{tmp_path}/nonexistent/*.conf\"",  # No files match
-    ]
 
-    # rinetd should start despite no files matching the pattern
-    rinetd(rules)
-    assert wait_for_port(rinetd_port)
+def test_include_single_file(yaml_main, tcp_echo_server):
+    port = get_free_port()
+    yaml_main('include: "extra.yaml"\n', {"extra.yaml": _rule_yaml("extra", port, tcp_echo_server)})
+    assert wait_for_port(port)
+    assert _echo_ok(port)
 
-    with socket.create_connection(('127.0.0.1', rinetd_port), timeout=2) as s:
-        s.send(b"test")
-        assert s.recv(4) == b"test"
+
+def test_include_wildcard_and_main_rules(yaml_main, tcp_echo_server):
+    ports = [get_free_port() for _ in range(3)]
+    files = {f"rules.d/{i}0-r.yaml": _rule_yaml(f"r{i}", ports[i], tcp_echo_server) for i in (1, 2)}
+    files["rules.d/README"] = "not yaml, not matched\n"
+    main = 'include:\n  - "rules.d/*.yaml"\n' + _rule_yaml("main", ports[0], tcp_echo_server)
+    proc = yaml_main(main, files)
+    for port in ports:
+        assert wait_for_port(port), f"port {port} should be open"
+        assert _echo_ok(port)
+    assert proc.poll() is None
+
+
+def test_include_relative_to_main_file(yaml_main, tcp_echo_server, tmp_path):
+    """Relative patterns are resolved against the main file's directory, not the working directory."""
+    port = get_free_port()
+    yaml_main('include: "sub/child.yaml"\n', {"sub/child.yaml": _rule_yaml("child", port, tcp_echo_server)})
+    assert wait_for_port(port)
+
+
+def test_include_access_rules_apply(yaml_main, tcp_echo_server):
+    port = get_free_port()
+    rule = _rule_yaml("denied", port, tcp_echo_server) + '    access:\n      deny: ["127.0.0.1"]\n'
+    yaml_main('include: "d.yaml"\n', {"d.yaml": rule})
+    assert wait_for_port(port)
+    assert not _echo_ok(port)
+
+
+def test_include_reload_picks_up_new_file(yaml_main, tcp_echo_server, tmp_path):
+    port1, port2 = get_free_port(), get_free_port()
+    proc = yaml_main('include: "conf.d/*.yaml"\n', {"conf.d/a.yaml": _rule_yaml("a", port1, tcp_echo_server)})
+    assert wait_for_port(port1)
+    (tmp_path / "conf.d" / "b.yaml").write_text(_rule_yaml("b", port2, tcp_echo_server))
+    proc.send_signal(signal.SIGHUP)
+    assert wait_for_port(port2), "rule from a file added before SIGHUP should be loaded"
+    assert _echo_ok(port1) and _echo_ok(port2)
+
+
+def test_include_wildcard_without_match_warns(yaml_main, tcp_echo_server):
+    port = get_free_port()
+    proc = yaml_main('include: "none.d/*.yaml"\n' + _rule_yaml("main", port, tcp_echo_server))
+    assert wait_for_port(port), "an empty drop-in directory is not an error"
+    proc.terminate()
+    out, _ = proc.communicate(timeout=5)
+    assert "include pattern matches no files" in out
+
+
+@pytest.mark.parametrize("name,main,files,message", [
+    ("missing named file", 'include: "missing.yaml"\n', {}, "included file not found"),
+    ("global in included file", 'include: "g.yaml"\n', {"g.yaml": "global:\n  buffer_size: 4096\n"},
+     "'global' is allowed only in the main configuration file"),
+    ("nested include", 'include: "n.yaml"\n', {"n.yaml": 'include: "x.yaml"\n'},
+     "'include' is allowed only in the main configuration file"),
+    ("unknown key in included file", 'include: "u.yaml"\n', {"u.yaml": "future_option: 1\n"},
+     "is allowed only in the main configuration file"),
+    ("same file twice", 'include: ["a.yaml", "*.yaml"]\n',
+     {"a.yaml": "rules:\n  - name: a\n    bind: \"127.0.0.1:1/tcp\"\n    connect: \"127.0.0.1:2\"\n"},
+     "included more than once"),
+    ("includes itself", 'include: "main.yaml"\n', {}, "included more than once"),
+])
+def test_include_rejected(yaml_main, name, main, files, message):
+    failed, out = _fails(yaml_main(main, files))
+    assert failed, f"{name}: configuration should be rejected:\n{out}"
+    assert message in out, out
+
+
+def test_legacy_conf_file_rejected_with_hint(rinetd_path, tmp_path):
+    """rinetd-uv 3.0 reads only YAML; a pre-3.0 .conf file gets a conversion hint."""
+    conf = tmp_path / "old.conf"
+    conf.write_text("0.0.0.0 8080 127.0.0.1 80\n")
+    proc = subprocess.Popen([rinetd_path, "-f", "-c", str(conf)], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    failed, out = _fails(proc)
+    assert failed, out
+    assert "no longer supported" in out and "conf2yaml" in out, out
 
 
 def test_dns_refresh(rinetd, tcp_echo_server):
@@ -615,38 +526,62 @@ def test_per_rule_allow_deny(rinetd, tcp_echo_server):
         pass  # Expected
 
 
+# === Connection log destination ===
+# Before a backend is selected (refusals) the log names the rule, made safe for the log format.
+
+def _log_lines(logfile, count):
+    deadline = time.time() + 3
+    lines = []
+    while time.time() < deadline:
+        if os.path.exists(logfile):
+            with open(logfile) as f:
+                lines = f.read().splitlines()
+            if len(lines) >= count:
+                break
+        time.sleep(0.1)
+    return lines
 
 
-# === DNS multi-IP options in the legacy format ===
-# Multi-IP load balancing exists only in YAML; the legacy options used to be accepted and ignored.
-
-def _run_legacy(rinetd_path, lines):
-    conf = create_rinetd_conf(lines)
-    proc = subprocess.Popen([rinetd_path, "-f", "-c", conf], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    try:
-        out, _ = proc.communicate(timeout=2)
-        return proc.returncode, out
-    except subprocess.TimeoutExpired:
-        proc.terminate()
-        out, _ = proc.communicate()
-        return None, out          # still running: configuration accepted
+def _refusal_config(logfile, denied_port, open_port, echo, common=False):
+    # YAML "\t" is a real tab: the name exercises every class of replaced character
+    return (f"global:\n  log_file: \"{logfile}\"\n  log_common: {'true' if common else 'false'}\n"
+            f"rules:\n"
+            f"  - name: \"web pool/a\\\"b\\tc\\\\dż\"\n"
+            f"    bind: \"127.0.0.1:{denied_port}/tcp\"\n"
+            f"    connect: \"{echo.host}:{echo.actual_port}\"\n"
+            f"    access:\n      deny: \"127.0.0.1\"\n"
+            + _rule_yaml("open", open_port, echo).replace("rules:\n", ""))
 
 
-def test_legacy_dns_multi_ip_expand_on_rejected(rinetd_path, tcp_echo_server):
-    rc, out = _run_legacy(rinetd_path, ["dns-multi-ip-expand on",
-                                        f"127.0.0.1 {get_free_port()} 127.0.0.1 {tcp_echo_server.actual_port}"])
-    assert rc not in (None, 0), out
-    assert "only in the YAML configuration format" in out and "conf2yaml" in out, out
+SAFE_NAME = "web_pool_a_b_c_d__"    # "ż" is two UTF-8 bytes
 
 
-def test_legacy_dns_multi_ip_expand_off_accepted(rinetd_path, tcp_echo_server):
-    rc, out = _run_legacy(rinetd_path, ["dns-multi-ip-expand off",
-                                        f"127.0.0.1 {get_free_port()} 127.0.0.1 {tcp_echo_server.actual_port}"])
-    assert rc is None, out
+def test_log_refusal_names_rule(yaml_main, tcp_echo_server, tmp_path):
+    logfile = str(tmp_path / "conn.log")
+    denied_port, open_port = get_free_port(), get_free_port()
+    yaml_main(_refusal_config(logfile, denied_port, open_port, tcp_echo_server))
+    assert wait_for_port(open_port)
+    assert not _echo_ok(denied_port)
+    assert _echo_ok(open_port)
+
+    lines = _log_lines(logfile, 2)
+    denied = [l.split("\t") for l in lines if l.endswith("\tdenied")]
+    assert len(denied) == 1, lines
+    assert len(denied[0]) == 9
+    assert denied[0][4:6] == [SAFE_NAME, "0"]
+
+    # A connection that reached a backend still logs the backend
+    done = [l.split("\t") for l in lines if l.split("\t")[3] == str(open_port)]
+    assert done and done[0][4:6] == [tcp_echo_server.host, str(tcp_echo_server.actual_port)], lines
 
 
-def test_legacy_dns_multi_ip_proto_warns(rinetd_path, tcp_echo_server):
-    rc, out = _run_legacy(rinetd_path, ["dns-multi-ip-proto ipv6",
-                                        f"127.0.0.1 {get_free_port()} 127.0.0.1 {tcp_echo_server.actual_port}"])
-    assert rc is None, out
-    assert "dns-multi-ip-proto at line 1 has no effect" in out, out
+def test_log_refusal_names_rule_common_format(yaml_main, tcp_echo_server, tmp_path):
+    logfile = str(tmp_path / "conn.log")
+    denied_port, open_port = get_free_port(), get_free_port()
+    yaml_main(_refusal_config(logfile, denied_port, open_port, tcp_echo_server, common=True))
+    assert wait_for_port(open_port)
+    assert not _echo_ok(denied_port)
+
+    lines = _log_lines(logfile, 1)
+    assert any(f"\"GET /rinetd-services/127.0.0.1/{denied_port}/{SAFE_NAME}/0/denied HTTP/1.0\"" in l
+               for l in lines), lines

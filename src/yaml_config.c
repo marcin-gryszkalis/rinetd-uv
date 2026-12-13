@@ -16,6 +16,11 @@
 #include <errno.h>
 #include <arpa/inet.h>
 #include <yaml.h>
+#if !_WIN32
+#   include <glob.h>
+#   include <limits.h>
+#   include <sys/stat.h>
+#endif
 
 #include "yaml_config.h"
 #include "loadbalancer.h"
@@ -47,7 +52,8 @@ typedef enum {
     STATE_ACCESS_LIST,
     STATE_GLOBAL_ACCESS,
     STATE_GLOBAL_ACCESS_KEY,
-    STATE_GLOBAL_ACCESS_LIST
+    STATE_GLOBAL_ACCESS_LIST,
+    STATE_INCLUDE_LIST
 } ParserState;
 
 typedef struct {
@@ -66,8 +72,15 @@ typedef struct {
     ruleType current_rule_type;
 
     /* Position and kind of the event being processed, for messages */
+    char const *file;
     size_t line;
     int value_is_null;
+
+    /* include: patterns collected from the main file; included files may only
+       add rules (no global settings, no global access rules, no nesting) */
+    char **includes;
+    int include_count;
+    int included;
 
     /* Error tracking */
     int error;
@@ -82,7 +95,7 @@ static void yaml_fail(ParserContext *ctx, char const *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
-    logError("YAML config error at line %zu: %s\n", ctx->line, msg);
+    logError("YAML config error at %s:%zu: %s\n", ctx->file ? ctx->file : "?", ctx->line, msg);
     ctx->error = 1;
 }
 
@@ -100,6 +113,21 @@ static char *safe_strdup(const char *s, size_t max_len)
         dup[len] = '\0';
     }
     return dup;
+}
+
+/* Rule names are free-form, but the connection log is tab-separated (one entry per line) or
+   puts the destination into the path of a fake HTTP request line. Replace whitespace, control
+   bytes, non-ASCII and the characters that delimit those fields so a name can neither split an
+   entry nor forge one. */
+static char *make_log_rule_name(const char *name)
+{
+    char *s = safe_strdup(name, 256);
+    if (!s)
+        return NULL;
+    for (unsigned char *p = (unsigned char *)s; *p; p++)
+        if (*p < 0x21 || *p > 0x7e || *p == '/' || *p == '"' || *p == '\\')
+            *p = '_';
+    return s;
 }
 
 /* Helper: parse integer with strict validation - returns -1 on error, sets error message */
@@ -292,7 +320,6 @@ static int add_listener_to_rule(ParserContext *ctx, const char *bind_str)
     srv->keepalive = rule->keepalive;
     srv->connectTimeout = rule->connect_timeout;
     srv->serverTimeout = rule->timeout > 0 ? rule->timeout : RINETD_DEFAULT_UDP_TIMEOUT;
-    srv->dns_refresh_period = rule->dns_refresh_period;
     srv->socketMode = rule->socketMode;
     srv->fd = -1;
 
@@ -773,20 +800,17 @@ static int finalize_rule(ParserContext *ctx)
         srv->keepalive = rule->keepalive;
         srv->connectTimeout = rule->connect_timeout;
         srv->serverTimeout = rule->timeout > 0 ? rule->timeout : RINETD_DEFAULT_UDP_TIMEOUT;
-        srv->dns_refresh_period = rule->dns_refresh_period;
         srv->socketMode = rule->socketMode;
     }
 
-    /* Set toHost and toAddrInfo on listeners for legacy compatibility */
+    /* Until a backend is selected (refused connections, no backend available) the connection
+       log names the rule: any one backend would claim a destination that was never contacted. */
     for (int i = 0; i < rule->listener_count; i++) {
         ServerInfo *srv = rule->listeners[i];
-        /* Point to first backend for logging purposes */
-        if (rule->backends[0].host) {
-            srv->toHost = strdup(rule->backends[0].host);
-            if (!srv->toHost) { logError("out of memory\n"); return -1; }
-        } else if (rule->backends[0].unixPath) {
-            srv->toHost = strdup(rule->backends[0].unixPath);
-            if (!srv->toHost) { logError("out of memory\n"); return -1; }
+        srv->logRuleName = make_log_rule_name(rule->name);
+        if (!srv->logRuleName) {
+            logError("out of memory\n");
+            return -1;
         }
     }
 
@@ -1256,6 +1280,33 @@ static void process_scalar(ParserContext *ctx, const char *value)
     }
 }
 
+/* Keys that only the main configuration file may contain */
+static int main_file_only(ParserContext *ctx, char const *key)
+{
+    if (!ctx->included)
+        return 0;
+    yaml_fail(ctx, "'%s' is allowed only in the main configuration file (included files may contain only 'rules')", key);
+    return 1;
+}
+
+static int add_include_pattern(ParserContext *ctx, char const *pattern)
+{
+    if (!pattern || !*pattern) {
+        yaml_fail(ctx, "empty include pattern");
+        return -1;
+    }
+    char **list = realloc(ctx->includes, sizeof(*list) * (size_t)(ctx->include_count + 1));
+    char *copy = list ? strdup(pattern) : NULL;
+    if (list)
+        ctx->includes = list;
+    if (!copy) {
+        yaml_fail(ctx, "out of memory");
+        return -1;
+    }
+    ctx->includes[ctx->include_count++] = copy;
+    return 0;
+}
+
 static const char *state_name(ParserState state)
 {
     switch (state) {
@@ -1280,6 +1331,7 @@ static const char *state_name(ParserState state)
         case STATE_GLOBAL_ACCESS:
         case STATE_GLOBAL_ACCESS_KEY:
         case STATE_GLOBAL_ACCESS_LIST:  return "global.access";
+        case STATE_INCLUDE_LIST:        return "include";
     }
     return "configuration";
 }
@@ -1340,6 +1392,8 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
                     return 0;
                 case STATE_ROOT:
                     if (key_is(ctx, "global")) {
+                        if (main_file_only(ctx, "global"))
+                            return -1;
                         clear_key(ctx);
                         ctx->state = STATE_GLOBAL;
                         return 0;
@@ -1443,6 +1497,13 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
                         ctx->state = STATE_RULES;
                         return 0;
                     }
+                    if (key_is(ctx, "include")) {
+                        if (main_file_only(ctx, "include"))
+                            return -1;
+                        clear_key(ctx);
+                        ctx->state = STATE_INCLUDE_LIST;
+                        return 0;
+                    }
                     break;
                 case STATE_RULE_KEY:
                     if (key_is(ctx, "bind")) {
@@ -1473,6 +1534,7 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
         case YAML_SEQUENCE_END_EVENT:
             switch (ctx->state) {
                 case STATE_RULES:
+                case STATE_INCLUDE_LIST:
                     ctx->state = STATE_ROOT;
                     return 0;
                 case STATE_BIND_LIST:
@@ -1507,9 +1569,19 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
                     /* Scalar value of a top-level key */
                     if (key_is(ctx, "global") || key_is(ctx, "rules"))
                         break;
+                    if (key_is(ctx, "include")) {
+                        if (main_file_only(ctx, "include") || add_include_pattern(ctx, value) != 0)
+                            return -1;
+                        clear_key(ctx);
+                        return 0;
+                    }
+                    if (main_file_only(ctx, ctx->current_key))
+                        return -1;
                     logWarning("Unknown root key at line %zu: %s\n", ctx->line, ctx->current_key);
                     clear_key(ctx);
                     return 0;
+                case STATE_INCLUDE_LIST:
+                    return add_include_pattern(ctx, value);
                 case STATE_GLOBAL:
                     set_key(ctx, value, STATE_GLOBAL_KEY);
                     return 0;
@@ -1562,12 +1634,9 @@ static void free_rule_listeners(RuleInfo *rule)
     for (int j = 0; j < rule->listener_count; j++) {
         ServerInfo *srv = rule->listeners[j];
         free(srv->fromHost);
-        free(srv->toHost);
+        free(srv->logRuleName);
         free(srv->fromUnixPath);
-        free(srv->toUnixPath);
         if (srv->fromAddrInfo) freeaddrinfo(srv->fromAddrInfo);
-        if (srv->toAddrInfo) freeaddrinfo(srv->toAddrInfo);
-        if (srv->sourceAddrInfo) freeaddrinfo(srv->sourceAddrInfo);
         free(srv);
     }
     free(rule->listeners);
@@ -1575,19 +1644,191 @@ static void free_rule_listeners(RuleInfo *rule)
     rule->listener_count = 0;
 }
 
-int yaml_config_is_yaml_file(const char *filename)
+int yaml_config_is_legacy_file(const char *filename)
 {
     if (!filename)
         return 0;
 
     size_t len = strlen(filename);
-    if (len >= 5 && strcasecmp(filename + len - 5, ".yaml") == 0)
-        return 1;
-    if (len >= 4 && strcasecmp(filename + len - 4, ".yml") == 0)
-        return 1;
-
-    return 0;
+    return len >= 5 && strcasecmp(filename + len - 5, ".conf") == 0;
 }
+
+/* Parses one YAML file into ctx (main or included file) and closes it.
+   Returns 0, or -1 with ctx->error set. */
+static int parse_yaml_file(ParserContext *ctx, FILE *file, char const *filename)
+{
+    yaml_parser_t parser;
+    yaml_event_t event;
+
+    if (!yaml_parser_initialize(&parser)) {
+        logError("Failed to initialize YAML parser\n");
+        fclose(file);
+        ctx->error = 1;
+        return -1;
+    }
+    yaml_parser_set_input_file(&parser, file);
+    ctx->file = filename;
+    ctx->state = STATE_INITIAL;
+
+    int done = 0;
+    while (!done && !ctx->error) {
+        if (!yaml_parser_parse(&parser, &event)) {
+            logError("YAML parse error at %s:%zu: %s\n", filename, parser.problem_mark.line + 1,
+                     parser.problem ? parser.problem : "unknown error");
+            ctx->error = 1;
+            break;
+        }
+        if (event.type == YAML_STREAM_END_EVENT)
+            done = 1;
+        process_event(ctx, &event);
+        yaml_event_delete(&event);
+    }
+
+    yaml_parser_delete(&parser);
+    fclose(file);
+    return ctx->error ? -1 : 0;
+}
+
+#if !_WIN32
+/* Upper bound on files pulled in by include patterns, so that an overly broad
+   pattern (a typo) cannot turn into thousands of parse attempts. */
+#define YAML_MAX_INCLUDED_FILES 1024
+
+static int is_glob_pattern(char const *s)
+{
+    return strpbrk(s, "*?[{") != NULL;
+}
+
+/* Expands the include patterns of the main file and parses every match, in
+   sorted order per pattern. Relative patterns are resolved against the main
+   file's directory. Included files may only contain 'rules' (enforced by the
+   parser), so they cannot change global settings, loosen global access rules
+   or include further files. */
+static int process_includes(ParserContext *ctx, char const *main_file)
+{
+    char base[PATH_MAX];
+    snprintf(base, sizeof(base), "%s", main_file);
+    char *slash = strrchr(base, '/');
+    if (slash)
+        slash[1] = '\0';
+    else
+        snprintf(base, sizeof(base), "./");
+
+    /* Real paths of everything parsed so far: a file may be read only once */
+    char **seen = NULL;
+    int nseen = 0, error = 0, total = 0;
+    char real[PATH_MAX];
+    if (realpath(main_file, real)) {
+        seen = malloc(sizeof(*seen));
+        if (!seen || !(seen[0] = strdup(real))) {
+            logError("out of memory processing includes\n");
+            free(seen);
+            return -1;
+        }
+        nseen = 1;
+    }
+
+    for (int p = 0; p < ctx->include_count && !error; p++) {
+        char const *pattern = ctx->includes[p];
+        char path[PATH_MAX];
+        int n = pattern[0] == '/' ? snprintf(path, sizeof(path), "%s", pattern)
+                                  : snprintf(path, sizeof(path), "%s%s", base, pattern);
+        if (n < 0 || (size_t)n >= sizeof(path)) {
+            logError("YAML config error: include pattern too long: %s\n", pattern);
+            error = 1;
+            break;
+        }
+
+        glob_t g;
+#ifdef GLOB_BRACE
+        int ret = glob(path, GLOB_BRACE, NULL, &g);
+#else
+        int ret = glob(path, 0, NULL, &g);
+#endif
+        if (ret == GLOB_NOMATCH) {
+            /* An empty drop-in directory is normal; a named file that is missing is a mistake */
+            if (is_glob_pattern(pattern)) {
+                logWarning("include pattern matches no files: %s\n", path);
+            } else {
+                logError("YAML config error: included file not found: %s\n", path);
+                error = 1;
+            }
+            continue;
+        }
+        if (ret != 0) {
+            logError("YAML config error: cannot expand include pattern %s\n", path);
+            error = 1;
+            continue;
+        }
+
+        for (size_t i = 0; i < g.gl_pathc && !error; i++) {
+            char const *match = g.gl_pathv[i];
+            if (!realpath(match, real)) {
+                logError("YAML config error: cannot resolve included file %s: %s\n", match, strerror(errno));
+                error = 1;
+                break;
+            }
+            struct stat st;
+            if (stat(real, &st) != 0 || !S_ISREG(st.st_mode)) {
+                if (is_glob_pattern(pattern))
+                    continue;   /* e.g. a subdirectory matched by a wildcard */
+                logError("YAML config error: included path is not a regular file: %s\n", match);
+                error = 1;
+                break;
+            }
+            for (int k = 0; k < nseen && !error; k++) {
+                if (strcmp(seen[k], real) == 0) {
+                    logError("YAML config error: %s is included more than once (or includes the main file)\n", match);
+                    error = 1;
+                }
+            }
+            if (error)
+                break;
+            if (++total > YAML_MAX_INCLUDED_FILES) {
+                logError("YAML config error: more than %d included files\n", YAML_MAX_INCLUDED_FILES);
+                error = 1;
+                break;
+            }
+            char **grown = realloc(seen, sizeof(*seen) * (size_t)(nseen + 1));
+            char *copy = grown ? strdup(real) : NULL;
+            if (grown)
+                seen = grown;
+            if (!copy) {
+                logError("out of memory processing includes\n");
+                error = 1;
+                break;
+            }
+            seen[nseen++] = copy;
+
+            FILE *f = fopen(match, "r");
+            if (!f) {
+                logError("YAML config error: cannot open included file %s: %s\n", match, strerror(errno));
+                error = 1;
+                break;
+            }
+            logInfo("including configuration file: %s\n", match);
+            ctx->included = 1;
+            /* seen[] owns the path string, which outlives this parse */
+            if (parse_yaml_file(ctx, f, copy) != 0)
+                error = 1;
+        }
+        globfree(&g);
+    }
+
+    ctx->file = NULL;
+    for (int k = 0; k < nseen; k++)
+        free(seen[k]);
+    free(seen);
+    return error ? -1 : 0;
+}
+#else
+static int process_includes(ParserContext *ctx, char const *main_file)
+{
+    (void)main_file;
+    logError("YAML config error: include is not supported on this platform (%s)\n", ctx->includes[0]);
+    return -1;
+}
+#endif
 
 YamlConfig *yaml_config_parse(const char *filename)
 {
@@ -1626,45 +1867,22 @@ YamlConfig *yaml_config_parse(const char *filename)
     config->dns_multi_ip_expand = 1;
     config->dns_multi_ip_proto = DNS_PROTO_IPV4;  /* Default: IPv4 only */
 
-    yaml_parser_t parser;
-    yaml_event_t event;
-
-    if (!yaml_parser_initialize(&parser)) {
-        logError("Failed to initialize YAML parser\n");
-        free(config);
-        fclose(file);
-        return NULL;
-    }
-
-    yaml_parser_set_input_file(&parser, file);
-
     ParserContext ctx = {
         .config = config,
         .state = STATE_INITIAL,
         .error = 0
     };
 
-    int done = 0;
-    while (!done && !ctx.error) {
-        if (!yaml_parser_parse(&parser, &event)) {
-            logError("YAML parse error at line %zu: %s\n",
-                     parser.problem_mark.line + 1,
-                     parser.problem ? parser.problem : "unknown error");
-            ctx.error = 1;
-            break;
-        }
+    int failed = parse_yaml_file(&ctx, file, filename) != 0;
+    file = NULL;  /* closed by parse_yaml_file() */
+    if (!failed && ctx.include_count > 0)
+        failed = process_includes(&ctx, filename) != 0;
 
-        if (event.type == YAML_STREAM_END_EVENT)
-            done = 1;
+    for (int i = 0; i < ctx.include_count; i++)
+        free(ctx.includes[i]);
+    free(ctx.includes);
 
-        process_event(&ctx, &event);
-        yaml_event_delete(&event);
-    }
-
-    yaml_parser_delete(&parser);
-    fclose(file);
-
-    if (ctx.error) {
+    if (failed) {
         /* Free uncommitted objects not yet added to config */
         free(ctx.current_key);
         if (ctx.current_backend) {

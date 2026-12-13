@@ -41,7 +41,6 @@
 #include "types.h"
 #include "rinetd.h"
 #include "log.h"
-#include "parse.h"
 #include "buffer_pool.h"
 #include "loadbalancer.h"
 #include "dns_refresh.h"
@@ -59,7 +58,6 @@ int seTotal = 0;
 /* YAML configuration state */
 RuleInfo *yamlRules = NULL;
 int yamlRulesCount = 0;
-int usingYamlConfig = 0;
 
 /* Connection management */
 static ConnectionInfo *connectionListHead = NULL;
@@ -132,10 +130,8 @@ static RETSIGTYPE quit(int s);
 
 /* libuv functions */
 static void signal_cb(uv_signal_t *handle, int signum);
-static void dns_refresh_timer_cb(uv_timer_t *timer);
 static void startServerListening(ServerInfo *srv);
 static void server_handle_close_cb(uv_handle_t *handle);
-static void dns_timer_close_cb(uv_handle_t *handle);
 static void check_all_servers_closed(void);
 
 
@@ -157,7 +153,7 @@ int main(int argc, char *argv[])
     readArgs(argc, argv, &options);
     log_set_debug(options.debug);
 
-    /* If -c not specified, find config file in order: .yaml, .yml, .conf */
+    /* If -c not specified, find config file in order: .yaml, .yml */
     if (!conf_file_explicit) {
         options.conf_file = findConfigFile();
     }
@@ -184,10 +180,7 @@ int main(int argc, char *argv[])
     }
 
     readConfiguration(options.conf_file);
-
-    /* If using YAML config, initialize from rules */
-    if (usingYamlConfig)
-        initializeFromYamlRules();
+    initializeFromYamlRules();
 
     if (pidFileName || !options.foreground)
         registerPID(pidFileName ? pidFileName : RINETD_DEFAULT_PID_FILE);
@@ -290,7 +283,7 @@ int main(int argc, char *argv[])
 
 static void cleanup_yaml_rules(void)
 {
-    if (!usingYamlConfig || !yamlRules)
+    if (!yamlRules)
         return;
 
     for (int i = 0; i < yamlRulesCount; i++) {
@@ -342,18 +335,6 @@ static void clearConfiguration(void)
     for (int i = 0; i < seTotal; ++i) {
         ServerInfo *srv = &seInfo[i];
 
-        /* Orphan a pending lookup now: seInfo may be freed without any close
-           callback when no handle was initialized. */
-        dns_query_detach(&srv->dns_query);
-
-        /* Close DNS refresh timer if initialized */
-        if (srv->dns_timer_initialized && !srv->dns_timer_closing) {
-            uv_timer_stop(&srv->dns_refresh_timer);
-            srv->dns_timer_closing = 1;
-            uv_close((uv_handle_t*)&srv->dns_refresh_timer, dns_timer_close_cb);
-            any_handles_to_close = 1;
-        }
-
         if (srv->handle_initialized) {
             any_handles_to_close = 1;
             /* Stop listening/recv before closing */
@@ -375,13 +356,9 @@ static void clearConfiguration(void)
             }
             /* Free resources immediately if handle wasn't initialized */
             free(srv->fromHost);
-            free(srv->toHost);
+            free(srv->logRuleName);
             if (srv->fromAddrInfo) freeaddrinfo(srv->fromAddrInfo);
-            if (srv->toAddrInfo) freeaddrinfo(srv->toAddrInfo);
-            if (srv->sourceAddrInfo) freeaddrinfo(srv->sourceAddrInfo);
-            /* Free Unix socket paths */
             free(srv->fromUnixPath);
-            free(srv->toUnixPath);
         }
     }
     /* If no handles to close, free seInfo immediately */
@@ -410,10 +387,7 @@ static void clearConfiguration(void)
             free(pidFileName);
             pidFileName = NULL;
             readConfiguration(options.conf_file);
-            /* YAML config stores rules separately; populate seInfo now.
-             * Legacy .conf populates seInfo inline inside parseConfiguration(). */
-            if (usingYamlConfig)
-                initializeFromYamlRules();
+            initializeFromYamlRules();
             /* Update buffer pool config (stale buffers handled on return) */
             buffer_pool_update_config(bufferSize, poolMinFree, poolMaxFree, poolTrimDelay);
             /* Start new servers listening */
@@ -643,31 +617,13 @@ static void checkAccessRules(void)
     char scope[300];
     s.scope = scope;
     s.global = 0;
-    if (usingYamlConfig) {
-        for (int i = 0; i < yamlRulesCount; ++i) {
-            if (yamlRules[i].rulesCount == 0)
-                continue;
-            snprintf(scope, sizeof(scope), "rule '%s'", yamlRules[i].name ? yamlRules[i].name : "?");
-            s.start = yamlRules[i].rulesStart;
-            s.count = yamlRules[i].rulesCount;
-            errors += checkAclScope(&s);
-        }
-    } else {
-        for (int i = 0; i < seTotal; ++i) {
-            ServerInfo const *si = &seInfo[i];
-            if (si->rulesCount == 0)
-                continue;
-            /* A rule expanded to several listeners shares one slice of rules; report it once. */
-            if (i > 0 && seInfo[i - 1].rulesStart == si->rulesStart && seInfo[i - 1].rulesCount == si->rulesCount)
-                continue;
-            if (si->fromAddrInfo)
-                snprintf(scope, sizeof(scope), "rule '%s %u'", si->fromHost, (unsigned)getPort(si->fromAddrInfo));
-            else
-                snprintf(scope, sizeof(scope), "rule '%s'", si->fromHost);
-            s.start = si->rulesStart;
-            s.count = si->rulesCount;
-            errors += checkAclScope(&s);
-        }
+    for (int i = 0; i < yamlRulesCount; ++i) {
+        if (yamlRules[i].rulesCount == 0)
+            continue;
+        snprintf(scope, sizeof(scope), "rule '%s'", yamlRules[i].name ? yamlRules[i].name : "?");
+        s.start = yamlRules[i].rulesStart;
+        s.count = yamlRules[i].rulesCount;
+        errors += checkAclScope(&s);
     }
 
     free(deny);
@@ -691,31 +647,31 @@ static void readConfiguration(char const *file)
     listenBacklog = RINETD_DEFAULT_LISTEN_BACKLOG;
     maxUdpConnections = RINETD_DEFAULT_MAX_UDP_CONNECTIONS;
 
-    /* Check if this is a YAML config file */
-    if (yaml_config_is_yaml_file(file)) {
-        YamlConfig *config = yaml_config_parse(file);
-        if (!config) {
-            logError("Failed to parse YAML configuration: %s\n", file);
-            exit(1);
-        }
-
-        /* Apply global settings */
-        yaml_config_apply_globals(config);
-
-        /* Store rules for later initialization */
-        yamlRules = config->rules;
-        yamlRulesCount = config->rule_count;
-        usingYamlConfig = 1;
-
-        /* Transfer ownership - don't free rules, just the config wrapper */
-        config->rules = NULL;
-        config->rule_count = 0;
-        yaml_config_free(config);
-    } else {
-        /* Parse legacy configuration file */
-        usingYamlConfig = 0;
-        parseConfiguration(file);
+    /* The line-based legacy format was removed in 3.0; reading such a file as
+       YAML would only produce confusing syntax errors. */
+    if (yaml_config_is_legacy_file(file)) {
+        logError("%s: the legacy configuration format is no longer supported (since rinetd-uv 3.0); "
+                 "convert it with tools/conf2yaml.py and use the .yaml file\n", file);
+        exit(1);
     }
+
+    YamlConfig *config = yaml_config_parse(file);
+    if (!config) {
+        logError("Failed to parse YAML configuration: %s\n", file);
+        exit(1);
+    }
+
+    /* Apply global settings */
+    yaml_config_apply_globals(config);
+
+    /* Store rules for later initialization */
+    yamlRules = config->rules;
+    yamlRulesCount = config->rule_count;
+
+    /* Transfer ownership - don't free rules, just the config wrapper */
+    config->rules = NULL;
+    config->rule_count = 0;
+    yaml_config_free(config);
 
     /* Open the log file */
     if (logFd != -1) {
@@ -738,140 +694,6 @@ static void readConfiguration(char const *file)
     }
 
     checkAccessRules();
-}
-
-void addServer(char *bindAddress, char *bindPort, int bindProtocol,
-               char *connectAddress, char *connectPort, int connectProtocol,
-               int serverTimeout, char *sourceAddress,
-               int keepalive, int dns_refresh_period, int socketMode,
-               int connectTimeout)
-{
-    ServerInfo si = {
-        .fromHost = strdup(bindAddress),
-        .toHost = strdup(connectAddress),
-        .serverTimeout = serverTimeout,
-        .fd = INVALID_SOCKET,
-        .keepalive = keepalive,
-        .dns_refresh_period = dns_refresh_period,
-        .dns_timer_initialized = 0,
-        .dns_timer_closing = 0,
-        .consecutive_failures = 0,
-        .dns_query = NULL,
-        .toHost_saved = strdup(connectAddress),
-        .toPort_saved = strdup(connectPort),
-        .toProtocol_saved = connectProtocol,
-        .fromUnixPath = NULL,
-        .toUnixPath = NULL,
-        .fromIsAbstract = 0,
-        .toIsAbstract = 0,
-        .socketMode = (mode_t)socketMode,
-        .connectTimeout = connectTimeout,
-    };
-    if (!si.fromHost || !si.toHost || !si.toHost_saved || !si.toPort_saved) {
-        logError("out of memory in addServer\n");
-        exit(1);
-    }
-
-    int fromIsUnix = isUnixSocketPath(bindAddress);
-    int toIsUnix = isUnixSocketPath(connectAddress);
-
-    /* Handle Unix domain socket bind address */
-    if (fromIsUnix) {
-        char *path = NULL;
-        int is_abstract = 0;
-
-        if (parseUnixSocketPath(bindAddress, &path, &is_abstract) != 0)
-            exit(1);
-        if (validateUnixSocketPath(path, is_abstract) != 0) {
-            free(path);
-            exit(1);
-        }
-
-        si.fromUnixPath = path;
-        si.fromIsAbstract = is_abstract;
-        si.fromAddrInfo = NULL;  /* No IP address for Unix sockets */
-        si.handle_type = UV_NAMED_PIPE;
-    } else {
-        /* Resolve bind address */
-        struct addrinfo *ai;
-        int ret = getAddrInfoWithProto(bindAddress, bindPort, bindProtocol, &ai);
-        if (ret != 0)
-            exit(1);
-        si.fromAddrInfo = ai;
-        si.handle_type = (bindProtocol == IPPROTO_TCP) ? UV_TCP : UV_UDP;
-    }
-
-    /* Handle Unix domain socket connect address */
-    if (toIsUnix) {
-        char *path = NULL;
-        int is_abstract = 0;
-
-        if (parseUnixSocketPath(connectAddress, &path, &is_abstract) != 0) {
-            if (si.fromUnixPath) free(si.fromUnixPath);
-            if (si.fromAddrInfo) freeaddrinfo(si.fromAddrInfo);
-            exit(1);
-        }
-        if (validateUnixSocketPath(path, is_abstract) != 0) {
-            free(path);
-            if (si.fromUnixPath) free(si.fromUnixPath);
-            if (si.fromAddrInfo) freeaddrinfo(si.fromAddrInfo);
-            exit(1);
-        }
-
-        si.toUnixPath = path;
-        si.toIsAbstract = is_abstract;
-        si.toAddrInfo = NULL;  /* No IP address for Unix sockets */
-    } else {
-        /* Resolve destination address */
-        struct addrinfo *ai;
-        int ret = getAddrInfoWithProto(connectAddress, connectPort, connectProtocol, &ai);
-        if (ret != 0) {
-            if (si.fromUnixPath) free(si.fromUnixPath);
-            if (si.fromAddrInfo) freeaddrinfo(si.fromAddrInfo);
-            exit(1);
-        }
-        si.toAddrInfo = ai;
-    }
-
-    /* Validate mode option usage */
-    if (si.socketMode != 0) {
-        if (!fromIsUnix) {
-            logWarning("mode option ignored: bind address is not a Unix socket\n");
-            si.socketMode = 0;
-        } else if (si.fromIsAbstract) {
-            logWarning("mode option ignored: abstract sockets have no filesystem permissions\n");
-            si.socketMode = 0;
-        }
-    }
-
-    /* Resolve source address if applicable (only for non-Unix destinations) */
-    if (sourceAddress && !toIsUnix) {
-        struct addrinfo *ai;
-        int ret = getAddrInfoWithProto(sourceAddress, NULL, connectProtocol, &ai);
-        if (ret != 0) {
-            if (si.fromUnixPath) free(si.fromUnixPath);
-            if (si.fromAddrInfo) freeaddrinfo(si.fromAddrInfo);
-            if (si.toUnixPath) free(si.toUnixPath);
-            if (si.toAddrInfo) freeaddrinfo(si.toAddrInfo);
-            exit(1);
-        }
-        si.sourceAddrInfo = ai;
-    }
-
-    si.handle_initialized = 0;
-
-    /* Allocate server info */
-    if (seTotal >= 10000) {
-        logError("too many server entries (max 10000)\n");
-        exit(1);
-    }
-    seInfo = (ServerInfo *)realloc(seInfo, sizeof(ServerInfo) * (seTotal + 1));
-    if (!seInfo) {
-        logError("realloc failed for ServerInfo\n");
-        exit(1);
-    }
-    seInfo[seTotal] = si;
-    ++seTotal;
 }
 
 /* Allocate a new connection dynamically */
@@ -928,16 +750,15 @@ static void cacheServerInfoForLogging(ConnectionInfo *cnx, ServerInfo const *srv
 
     cnx->log_fromHost = srv->fromHost ? strdup(srv->fromHost) : NULL;
     cnx->log_fromPort = srv->fromAddrInfo ? getPort(srv->fromAddrInfo) : 0;
-    cnx->log_toHost = srv->toHost ? strdup(srv->toHost) : NULL;
-    cnx->log_toPort = srv->toAddrInfo ? getPort(srv->toAddrInfo) : 0;
-    if ((srv->fromHost && !cnx->log_fromHost) || (srv->toHost && !cnx->log_toHost))
+    /* The rule name stands in for the destination until cacheBackendInfoForLogging() */
+    cnx->log_toHost = srv->logRuleName ? strdup(srv->logRuleName) : NULL;
+    cnx->log_toPort = 0;
+    if ((srv->fromHost && !cnx->log_fromHost) || (srv->logRuleName && !cnx->log_toHost))
         logWarning("strdup failed in cacheServerInfoForLogging, log entries may be incomplete\n");
 }
 
-/* Update cached destination log info from the selected LB backend.
- * For YAML/LB rules the ServerInfo listener has no single destination (toAddrInfo
- * is NULL), so log_toPort would be 0 after cacheServerInfoForLogging.  Call this
- * after lb_select_backend() so log messages show the actual chosen backend. */
+/* Replace the rule name cached by cacheServerInfoForLogging() with the selected backend.
+ * Call this after lb_select_backend() so log messages show the chosen backend. */
 static void cacheBackendInfoForLogging(ConnectionInfo *cnx, BackendInfo const *backend)
 {
     if (!cnx || !backend)
@@ -1009,14 +830,6 @@ static void signal_cb(uv_signal_t *handle, int signum)
         /* This prevents the process from terminating on broken pipes */
         logInfo("received SIGPIPE signal - ignored\n");
     }
-}
-
-/* DNS refresh timer callback */
-static void dns_refresh_timer_cb(uv_timer_t *timer)
-{
-    ServerInfo *srv = (ServerInfo *)timer->data;
-    logDebug("Periodic DNS refresh for %s:%d -> %s (interval: %ds)\n", srv->fromHost, srv->fromAddrInfo ? getPort(srv->fromAddrInfo) : 0, srv->toHost, srv->dns_refresh_period);
-    startAsyncDnsResolution(srv);
 }
 
 /* Prepare abstract socket name by replacing '@' prefix with '\0'
@@ -1165,28 +978,9 @@ static void startServerListening(ServerInfo *srv)
     }
 
     srv->handle_initialized = 1;
-
-    /* Initialize DNS refresh timer if enabled and destination is a hostname (not Unix socket) */
-    if (!srv->toUnixPath && shouldEnableDnsRefresh(srv) && !srv->dns_timer_initialized) {
-        int ret = uv_timer_init(main_loop, &srv->dns_refresh_timer);
-        if (ret == 0) {
-            srv->dns_refresh_timer.data = srv;
-            srv->dns_timer_initialized = 1;
-            ret = uv_timer_start(&srv->dns_refresh_timer, dns_refresh_timer_cb, (uint64_t)srv->dns_refresh_period * 1000, (uint64_t)srv->dns_refresh_period * 1000);
-            if (ret != 0) {
-                logError("uv_timer_start() failed for DNS refresh: %s\n", uv_strerror(ret));
-                uv_close((uv_handle_t*)&srv->dns_refresh_timer, NULL);
-                srv->dns_timer_initialized = 0;
-            } else {
-                logDebug("DNS refresh enabled for %s -> %s (interval: %ds)\n", srv->fromHost, srv->toHost, srv->dns_refresh_period);
-            }
-        } else {
-            logError("uv_timer_init() failed for DNS refresh: %s\n", uv_strerror(ret));
-        }
-    }
 }
 
-/* Check if all server handles and DNS timers are closed - if so, free seInfo and reload */
+/* Check if all server handles are closed - if so, free seInfo and reload */
 static void check_all_servers_closed(void)
 {
     if (!seInfo)
@@ -1196,11 +990,6 @@ static void check_all_servers_closed(void)
     for (int i = 0; i < seTotal; ++i) {
         /* Check if server handle is still open or closing */
         if (seInfo[i].handle_initialized) {
-            all_closed = 0;
-            break;
-        }
-        /* Check if DNS timer is still closing */
-        if (seInfo[i].dns_timer_closing) {
             all_closed = 0;
             break;
         }
@@ -1215,10 +1004,7 @@ static void check_all_servers_closed(void)
         if (config_reload_pending) {
             config_reload_pending = 0;
             readConfiguration(options.conf_file);
-            /* YAML config stores rules separately; populate seInfo now.
-             * Legacy .conf populates seInfo inline inside parseConfiguration(). */
-            if (usingYamlConfig)
-                initializeFromYamlRules();
+            initializeFromYamlRules();
             /* Update buffer pool config (stale buffers handled on return) */
             buffer_pool_update_config(bufferSize, poolMinFree, poolMaxFree, poolTrimDelay);
             /* Start new servers listening */
@@ -1231,20 +1017,6 @@ static void check_all_servers_closed(void)
             logInfo("configuration reloaded, %d server(s) listening\n", seTotal);
         }
     }
-}
-
-/* DNS timer close callback - called when DNS timer is fully closed */
-static void dns_timer_close_cb(uv_handle_t *handle)
-{
-    if (!handle || !handle->data)
-        return;
-
-    ServerInfo *srv = (ServerInfo*)handle->data;
-    srv->dns_timer_initialized = 0;
-    srv->dns_timer_closing = 0;
-
-    /* Check if we can now free seInfo */
-    check_all_servers_closed();
 }
 
 /* Server handle close callback - frees server resources */
@@ -1261,23 +1033,6 @@ static void server_handle_close_cb(uv_handle_t *handle)
     /* libuv has already closed the socket, just clear the fd */
     srv->fd = INVALID_SOCKET;
 
-    /* Stop and close DNS refresh timer (async - callback will check for seInfo free) */
-    if (srv->dns_timer_initialized && !srv->dns_timer_closing) {
-        uv_timer_stop(&srv->dns_refresh_timer);
-        srv->dns_timer_closing = 1;
-        uv_close((uv_handle_t*)&srv->dns_refresh_timer, dns_timer_close_cb);
-    }
-
-    /* A lookup still in flight must not write into this ServerInfo, which is
-       freed with seInfo once all handles are closed (SAST-2026-12 H6). */
-    dns_query_detach(&srv->dns_query);
-
-    /* Free saved DNS data */
-    free(srv->toHost_saved);
-    srv->toHost_saved = NULL;
-    free(srv->toPort_saved);
-    srv->toPort_saved = NULL;
-
     /* For filesystem Unix sockets, unlink the socket file */
     if (srv->fromUnixPath && !srv->fromIsAbstract) {
         uv_fs_t req;
@@ -1288,28 +1043,17 @@ static void server_handle_close_cb(uv_handle_t *handle)
     /* Free server resources */
     free(srv->fromHost);
     srv->fromHost = NULL;
-    free(srv->toHost);
-    srv->toHost = NULL;
+    free(srv->logRuleName);
+    srv->logRuleName = NULL;
     if (srv->fromAddrInfo) {
         freeaddrinfo(srv->fromAddrInfo);
         srv->fromAddrInfo = NULL;
     }
-    if (srv->toAddrInfo) {
-        freeaddrinfo(srv->toAddrInfo);
-        srv->toAddrInfo = NULL;
-    }
-    if (srv->sourceAddrInfo) {
-        freeaddrinfo(srv->sourceAddrInfo);
-        srv->sourceAddrInfo = NULL;
-    }
 
-    /* Free Unix socket paths */
     free(srv->fromUnixPath);
     srv->fromUnixPath = NULL;
-    free(srv->toUnixPath);
-    srv->toUnixPath = NULL;
 
-    /* Check if all server handles and DNS timers are closed */
+    /* Check if all server handles are closed */
     check_all_servers_closed();
 }
 
@@ -1383,17 +1127,6 @@ static void tcp_connect_cb(uv_connect_t *req, int status)
             lb_backend_connection_end(cnx->selected_backend, 0, 0);
         }
 
-        /* Track failures and trigger DNS refresh if threshold reached (legacy) */
-        if (cnx->server && !cnx->selected_backend) {
-            ServerInfo *srv = (ServerInfo *)cnx->server;
-            srv->consecutive_failures++;
-            if (srv->consecutive_failures >= RINETD_DNS_REFRESH_FAILURE_THRESHOLD &&
-                shouldEnableDnsRefresh(srv)) {
-                logDebug("Backend failures (%d) reached threshold for %s, triggering DNS refresh\n", srv->consecutive_failures, srv->toHost);
-                startAsyncDnsResolution(srv);
-            }
-        }
-
         /* Close local handle that was initialized but failed to connect */
         cnx->local_handle_closing = 1;  /* Set BEFORE uv_close() */
         uv_close((uv_handle_t*)&cnx->local_uv_handle.tcp, handle_close_cb);
@@ -1448,10 +1181,6 @@ static void tcp_connect_cb(uv_connect_t *req, int status)
     /* Mark backend healthy on successful connection (load balancing) */
     if (cnx->selected_backend && cnx->rule)
         lb_backend_mark_success(cnx->selected_backend, cnx->rule);
-
-    /* Reset failure counter on successful connection (legacy) */
-    if (cnx->server && !cnx->selected_backend)
-        ((ServerInfo *)cnx->server)->consecutive_failures = 0;
 }
 
 /* TCP server accept callback */
@@ -1580,14 +1309,6 @@ static void tcp_server_accept_cb(uv_stream_t *server, int status)
         }
     }
 
-    /* Fall back to legacy ServerInfo fields if no backend selected */
-    if (!backend_addr && !backend_unix_path) {
-        backend_addr = srv->toAddrInfo;
-        backend_unix_path = srv->toUnixPath;
-        backend_is_abstract = srv->toIsAbstract;
-        backend_source = srv->sourceAddrInfo;
-    }
-
     /* Set local family/protocol based on backend type */
     if (backend_unix_path) {
         cnx->local.family = AF_UNIX;
@@ -1661,8 +1382,8 @@ static void tcp_server_accept_cb(uv_stream_t *server, int status)
         cnx->local_handle_initialized = 1;
         cnx->local_uv_handle.tcp.data = cnx;
 
-        /* Bind to source address if specified (backend-specific or server default) */
-        struct addrinfo *source = backend_source ? backend_source : srv->sourceAddrInfo;
+        /* Bind to the backend's source address if specified */
+        struct addrinfo *source = backend_source;
         if (source) {
             ret = uv_tcp_bind(&cnx->local_uv_handle.tcp, source->ai_addr, 0);
             if (ret != 0) {
@@ -1789,10 +1510,6 @@ static void unix_connect_cb(uv_connect_t *req, int status)
 
     logEvent(cnx, cnx->server, logOpened);
     stats_connection_accepted(0);  /* Unix socket - protocol 0 */
-
-    /* Reset failure counter on successful connection */
-    if (cnx->server)
-        ((ServerInfo *)cnx->server)->consecutive_failures = 0;
 }
 
 /* Unix server accept callback */
@@ -1894,14 +1611,6 @@ static void unix_server_accept_cb(uv_stream_t *server, int status)
                         backend_unix_path);
             }
         }
-    }
-
-    /* Fall back to legacy ServerInfo fields if no backend selected */
-    if (!backend_addr && !backend_unix_path) {
-        backend_addr = srv->toAddrInfo;
-        backend_unix_path = srv->toUnixPath;
-        backend_is_abstract = srv->toIsAbstract;
-        backend_source = srv->sourceAddrInfo;
     }
 
     /* Set local family/protocol based on backend type */
@@ -2424,10 +2133,7 @@ static void udp_send_to_backend(ConnectionInfo *cnx, char *data, int data_len, i
     sreq->alloc_size = alloc_size; /* Allocated size (for pool) */
     sreq->is_to_backend = 1;
 
-    /* Use selected backend address or fall back to server address */
-    struct addrinfo *backend_addr = cnx->selected_backend ?
-        cnx->selected_backend->addrInfo :
-        (cnx->server ? cnx->server->toAddrInfo : NULL);
+    struct addrinfo *backend_addr = cnx->selected_backend ? cnx->selected_backend->addrInfo : NULL;
     if (!backend_addr) {
         /* No valid destination -- server removed during config reload */
         logDebug("UDP send dropped: no backend address (server removed?)\n");
@@ -2512,21 +2218,6 @@ static void udp_send_cb(uv_udp_send_t *req, int status)
         logErrorConn(cnx, "UDP send error: %s\n", uv_strerror(status));
         /* For UDP, we don't close on send errors - just log */
 
-        /* Track backend failures and trigger DNS refresh if threshold reached */
-        if (sreq->is_to_backend && cnx->server) {
-            ServerInfo *srv = (ServerInfo *)cnx->server;
-            srv->consecutive_failures++;
-            if (srv->consecutive_failures >= RINETD_DNS_REFRESH_FAILURE_THRESHOLD &&
-                shouldEnableDnsRefresh(srv)) {
-                logDebug("UDP backend failures (%d) reached threshold for %s, triggering DNS refresh\n", srv->consecutive_failures, srv->toHost);
-                startAsyncDnsResolution(srv);
-            }
-        }
-    } else {
-        /* Reset failure counter on successful backend send */
-        if (sreq->is_to_backend && cnx->server) {
-            ((ServerInfo *)cnx->server)->consecutive_failures = 0;
-        }
     }
 
     /* Free the send request */
@@ -2872,10 +2563,12 @@ static void udp_server_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *
         }
     }
 
-    /* Fall back to legacy ServerInfo fields */
+    /* No backend: every one of the rule was removed from DNS (see dns_refresh.c) */
     if (!backend_addr) {
-        backend_addr = srv->toAddrInfo;
-        backend_source = srv->sourceAddrInfo;
+        logErrorConn(cnx, "No backend address available\n");
+        buffer_pool_free(buf->base, buf->len);
+        freeUnhandledConnection(cnx);
+        return;
     }
 
     /* Remote handle shared with server (don't initialize separate handle) */
@@ -3324,7 +3017,7 @@ error:
 /* Initialize servers from YAML rules (called after yaml_config_parse) */
 void initializeFromYamlRules(void)
 {
-    if (!usingYamlConfig || !yamlRules)
+    if (!yamlRules)
         return;
 
     /* Collect all listeners from all rules into seInfo array */
@@ -3372,11 +3065,10 @@ void initializeFromYamlRules(void)
 
 static char const *findConfigFile(void)
 {
-    /* Check for config files in order: .yaml, .yml, .conf */
+    /* Check for config files in order: .yaml, .yml */
     static char const *candidates[] = {
         RINETD_CONFIG_FILE_YAML,
         RINETD_CONFIG_FILE_YML,
-        RINETD_CONFIG_FILE_CONF,
         NULL
     };
 
@@ -3391,8 +3083,13 @@ static char const *findConfigFile(void)
         }
     }
 
-    /* None found - return the legacy default (will fail with clear error message) */
-    return selected ? selected : RINETD_CONFIG_FILE_CONF;
+    if (selected)
+        return selected;
+    /* Only a pre-3.0 file: return it so that readConfiguration() explains how to convert it */
+    if (access(RINETD_CONFIG_FILE_CONF, R_OK) == 0)
+        return RINETD_CONFIG_FILE_CONF;
+    /* None found - the default name gives a clear "cannot open" error */
+    return RINETD_CONFIG_FILE_YAML;
 }
 
 static int readArgs (int argc, char **argv, RinetdOptions *options)
@@ -3436,8 +3133,7 @@ static int readArgs (int argc, char **argv, RinetdOptions *options)
                     "  -v, --version          display version number\n\n"
                     "Without -c, searches for config in order:\n"
                     "  " RINETD_CONFIG_FILE_YAML "\n"
-                    "  " RINETD_CONFIG_FILE_YML "\n"
-                    "  " RINETD_CONFIG_FILE_CONF "\n\n"
+                    "  " RINETD_CONFIG_FILE_YML "\n\n"
                     "Most options are controlled through the configuration file.\n"
                     "See the rinetd-uv(8) manpage for more information.\n");
                 exit(0);

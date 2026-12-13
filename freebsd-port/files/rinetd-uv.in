@@ -9,7 +9,7 @@
 # rinetd_uv_enable (bool):   Set to YES to enable rinetd-uv.
 #                             Default: NO
 # rinetd_uv_config (str):    Path to configuration file.
-#                             Default: %%PREFIX%%/etc/rinetd-uv.conf
+#                             Default: %%PREFIX%%/etc/rinetd-uv.yaml
 # rinetd_uv_flags (str):     Additional flags passed to rinetd-uv.
 #                             Default: ""
 
@@ -22,7 +22,7 @@ desc="Internet redirection server"
 load_rc_config $name
 
 : ${rinetd_uv_enable:=NO}
-: ${rinetd_uv_config:=%%PREFIX%%/etc/rinetd-uv.conf}
+: ${rinetd_uv_config:=%%PREFIX%%/etc/rinetd-uv.yaml}
 : ${rinetd_uv_flags:=}
 
 command="%%PREFIX%%/sbin/rinetd-uv"

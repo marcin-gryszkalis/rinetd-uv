@@ -1,10 +1,9 @@
 
-EXTRA_DIST = parse.peg getopt.c getopt.h
+EXTRA_DIST = getopt.c getopt.h
 
 sbin_PROGRAMS = rinetd-uv
 rinetd_uv_SOURCES = rinetd.c rinetd.h \
                     log.c log.h \
-                    parse.c parse.h \
                     match.c match.h \
                     net.c net.h \
                     dns_refresh.c dns_refresh.h \
@@ -14,12 +13,6 @@ rinetd_uv_SOURCES = rinetd.c rinetd.h \
                     yaml_config.c yaml_config.h \
                     stats.c stats.h \
                     types.h
-
-BUILT_SOURCES = parse.c
-
-# If peg/leg is available, regenerate parse.h
-parse.c: parse.peg
-	if which leg >/dev/null 2>&1; then leg -o $@ $^; else echo "parse.peg is newer than parse.c but leg/peg is not found"; exit 1; fi
 
 # _POSIX_C_SOURCE is for SA_RESTART and others
 # _DARWIN_C_SOURCE is for NI_MAXHOST on OS X

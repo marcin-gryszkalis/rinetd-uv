@@ -142,14 +142,12 @@ rinetd-uv -v</code></pre>
 <p><strong>rinetd-uv</strong> redirects TCP or UDP connections from one
 IP address and port to another. <strong>rinetd-uv</strong> is a
 single-process server which handles any number of connections to the
-address/port pairs specified in the file
-<code>/etc/rinetd-uv.conf</code> (legacy format) or
-<code>/etc/rinetd-uv.yaml</code> (YAML format with load balancing
-support). Since <strong>rinetd-uv</strong> runs as a single process
-using nonblocking I/O (via libuv event loop), it is able to redirect a
-large number of connections without a severe impact on the machine. This
-makes it practical to run services on machines inside an IP masquerading
-firewall.</p>
+address/port pairs specified in the YAML configuration file
+<code>/etc/rinetd-uv.yaml</code>. Since <strong>rinetd-uv</strong> runs
+as a single process using nonblocking I/O (via libuv event loop), it is
+able to redirect a large number of connections without a severe impact
+on the machine. This makes it practical to run services on machines
+inside an IP masquerading firewall.</p>
 <p>The YAML configuration format (version 2.1.0+) adds support for
 <strong>load balancing</strong> with multiple backend servers, health
 checking, and client affinity. See the <strong>Configuration</strong>
@@ -157,9 +155,9 @@ section for details.</p>
 <h3 id="libuv">Libuv</h3>
 <p><strong>rinetd-uv</strong> is a modernized implementation of the
 original rinetd daemon, rewritten to use the libuv event loop library.
-While maintaining backward compatibility with the original rinetd
-configuration format, rinetd-uv features a completely rewritten internal
-architecture.</p>
+It keeps the purpose of the original - simple, efficient port forwarding
+- with a completely rewritten internal architecture and, since 3.0, a
+YAML configuration format.</p>
 <h2 id="run">RUN</h2>
 <p><strong>rinetd-uv</strong> is typically launched at boot time, using
 the following syntax:</p>
@@ -168,14 +166,14 @@ the following syntax:</p>
 <strong>rinetd-uv</strong> searches for configuration files in the
 following order:</p>
 <ol type="1">
-<li><code>/etc/rinetd-uv.yaml</code> (YAML format with load balancing
-support)</li>
-<li><code>/etc/rinetd-uv.yml</code> (YAML format)</li>
-<li><code>/etc/rinetd-uv.conf</code> (legacy format)</li>
+<li><code>/etc/rinetd-uv.yaml</code></li>
+<li><code>/etc/rinetd-uv.yml</code></li>
 </ol>
-<p>The first file found is used. YAML configuration files enable load
-balancing features. Use the <code>-c</code> option to specify an
-alternate configuration file.</p>
+<p>The first file found is used. Use the <code>-c</code> option to
+specify an alternate configuration file. If only a pre-3.0
+<code>/etc/rinetd-uv.conf</code> exists, <strong>rinetd-uv</strong>
+exits with a message explaining how to convert it (see
+<strong>CONFIGURATION</strong>).</p>
 <h3 id="run-with-docker">Run with Docker</h3>
 <h4 id="from-public-registry">From public registry</h4>
 <ul>
@@ -192,7 +190,7 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">--ulimit</span> nofile=65000 <span class="dt">\</span></span>
 <span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>   <span class="at">--publish</span> 127.0.0.1:8080:8080 <span class="dt">\</span></span>
 <span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>   <span class="at">--publish</span> 127.0.0.1:53535:53535/udp <span class="dt">\</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>   <span class="at">--volume</span> ./rinetd-uv.conf:/etc/rinetd-uv.conf:ro <span class="dt">\</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>   <span class="at">--volume</span> ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro <span class="dt">\</span></span>
 <span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>   marcingryszkalis/rinetd-uv</span></code></pre></div>
 <h4 id="local-build">Local build</h4>
 <div class="sourceCode" id="cb4"><pre
@@ -206,7 +204,7 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="
 <span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">--ulimit</span> nofile=65000 <span class="dt">\</span></span>
 <span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">--publish</span> 127.0.0.1:8080:8080 <span class="dt">\</span></span>
 <span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">--publish</span> 127.0.0.1:53535:53535/udp <span class="dt">\</span></span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">--volume</span> ./rinetd-uv.conf:/etc/rinetd-uv.conf:ro <span class="dt">\</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">--volume</span> ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro <span class="dt">\</span></span>
 <span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    rinetd-uv</span></code></pre></div>
 <h2 id="options">OPTIONS</h2>
 <dl>
@@ -235,25 +233,27 @@ Produce a short help message and exit.
 </dd>
 </dl>
 <h2 id="configuration">CONFIGURATION</h2>
-<p><strong>rinetd-uv</strong> supports two configuration formats:</p>
-<ul>
-<li><strong>Legacy format</strong> (<code>.conf</code>) - the original
-space-delimited format, compatible with the original rinetd. Simple and
-easy to use for basic forwarding rules.</li>
-<li><strong>YAML format</strong> (<code>.yaml</code> /
-<code>.yml</code>, version 2.1.0+) - a structured format that adds
-support for load balancing with multiple backends, health checking,
-weighted distribution, and client affinity.</li>
-</ul>
-<p>The format is detected automatically by file extension. Both formats
-support the same core features (forwarding rules, access control, global
-options). Load balancing is available only in YAML format, while the
-<code>include</code> directive is available only in the legacy
-format.</p>
-<p>A Python conversion script is provided to migrate legacy
-configurations to YAML:</p>
+<p>The configuration is a YAML file (<code>.yaml</code> /
+<code>.yml</code>) with an optional <code>global</code> section
+(settings and global access rules), a <code>rules</code> list
+(forwarding rules) and an optional <code>include</code> list (more files
+with rules, see <strong>Include</strong>).</p>
+<p><strong>Migrating from versions before 3.0.</strong> The line-based
+format of the original <strong>rinetd</strong>
+(<code>/etc/rinetd-uv.conf</code>) is no longer supported:
+<strong>rinetd-uv</strong> refuses to start with a <code>.conf</code>
+file and names the conversion tool. Convert the file with:</p>
 <div class="sourceCode" id="cb5"><pre
 class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/conf2yaml.py /etc/rinetd-uv.conf <span class="op">&gt;</span> /etc/rinetd-uv.yaml</span></code></pre></div>
+<p>The converter expands <code>include</code> directives into the
+output, keeps the old behaviour of multi-IP host names
+(<code>dns_multi_ip_expand: false</code> unless the file enabled it) and
+stops with an error, listing file and line, for every line it cannot
+convert. Review the result before use: allow/deny patterns with the
+<code>*</code> and <code>?</code> wildcards, which 3.0 no longer
+accepts, are copied as they are and must be rewritten as CIDR prefixes
+(<strong>rinetd-uv</strong> prints the replacement, see <strong>Access
+Rules</strong>).</p>
 <h3 id="forwarding-rules">Forwarding Rules</h3>
 <p>Forwarding rules define how <strong>rinetd-uv</strong> redirects
 connections from one address/port to another. Each rule specifies a
@@ -261,64 +261,55 @@ listening (bind) address and a destination (connect) address.</p>
 <p>Both IP addresses and hostnames are accepted, including IPv6. Service
 names (as defined in <code>/etc/services</code>) can be used instead of
 port numbers.</p>
-<h4 id="legacy-format">Legacy Format</h4>
-<pre><code>bindaddress bindport connectaddress connectport [options...]</code></pre>
-<p>For example:</p>
-<pre><code>206.125.69.81 80  10.1.1.2 80</code></pre>
-<p>Would redirect all connections to port 80 of the “real” IP address
-206.125.69.81, which could be a virtual interface, through
+<p>Each forwarding rule is an entry in the <code>rules</code> list with
+a unique <code>name</code>, a <code>bind</code> address, and a
+<code>connect</code> destination:</p>
+<div class="sourceCode" id="cb6"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.0.2.1:80/tcp&quot;</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.2:80&quot;</span></span></code></pre></div>
+<p>This redirects all connections to port 80 of the “real” IP address
+192.0.2.1, which could be a virtual interface, through
 <strong>rinetd-uv</strong> to port 80 of the address 10.1.1.2, which
 would typically be a machine on the inside of a firewall which has no
 direct routing to the outside world.</p>
 <p>Although responding on individual interfaces rather than on all
 interfaces is one of <strong>rinetd-uv</strong>’s primary features,
 sometimes it is preferable to respond on all IP addresses that belong to
-the server. In this situation, the special IP address
-<code>0.0.0.0</code> can be used:</p>
-<pre><code>0.0.0.0 23  10.1.1.2 23</code></pre>
-<h4 id="yaml-format">YAML Format</h4>
-<p>In YAML, each forwarding rule is an entry in the <code>rules</code>
-list with a unique <code>name</code>, a <code>bind</code> address, and a
-<code>connect</code> destination:</p>
-<div class="sourceCode" id="cb9"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.2:80&quot;</span></span></code></pre></div>
+the server. In this situation, the special address <code>0.0.0.0</code>
+(or <code>[::]</code> for IPv6) can be used, as in
+<code>bind: "0.0.0.0:23/tcp"</code>.</p>
 <p>The <code>bind</code> field can be a single address or a list (for
 fan-in from multiple listeners):</p>
-<div class="sourceCode" id="cb10"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-multi</span></span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;0.0.0.0:443/tcp&quot;</span></span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;[::]:80/tcp&quot;</span></span>
-<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.2:80&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb7"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-multi</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;0.0.0.0:443/tcp&quot;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;[::]:80/tcp&quot;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.2:80&quot;</span></span></code></pre></div>
 <p>The <code>connect</code> field can be a single destination string or
 a list of backends (for load balancing):</p>
-<div class="sourceCode" id="cb11"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.example.com:8080&quot;</span></span>
-<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
-<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.example.com:8080&quot;</span></span>
-<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span></code></pre></div>
+<div class="sourceCode" id="cb8"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.example.com:8080&quot;</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.example.com:8080&quot;</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span></code></pre></div>
 <p>See the <strong>Load Balancing</strong> section for details on
 multi-backend configuration.</p>
 <h4 id="protocol-specification">Protocol Specification</h4>
 <p>Ports default to TCP. To specify the protocol, append
 <code>/udp</code> or <code>/tcp</code> to the port number:</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>206.125.69.81 80/tcp  10.1.1.2 8000/tcp
-0.0.0.0 53/udp  8.8.8.8 53/udp</code></pre>
-<p><strong>YAML format:</strong></p>
-<div class="sourceCode" id="cb13"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns-forward</span></span>
-<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:53/udp&quot;</span></span>
-<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;8.8.8.8:53/udp&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb9"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns-forward</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:53/udp&quot;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;8.8.8.8:53/udp&quot;</span></span></code></pre></div>
 <p><strong>Note:</strong> Mixed-mode forwarding (TCP to UDP or UDP to
 TCP) is not supported.</p>
 <h4 id="unix-domain-sockets">Unix Domain Sockets</h4>
@@ -337,26 +328,16 @@ the socket path:</p>
 <pre><code>unix:/path/to/socket    # Filesystem socket (absolute path required)
 unix:@name              # Abstract namespace socket (Linux only)</code></pre>
 <p>No port number is required for Unix socket addresses.</p>
-<p><strong>Legacy format examples:</strong></p>
-<pre><code># TCP to Unix - Docker socket proxy
-0.0.0.0 2375/tcp unix:/var/run/docker.sock
-
-# Unix to TCP forwarding with restricted permissions
-unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
-
-# Abstract namespace socket (Linux only)
-0.0.0.0 9999/tcp unix:@myservice</code></pre>
-<p><strong>YAML format examples:</strong></p>
-<div class="sourceCode" id="cb16"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> docker-proxy</span></span>
-<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:2375/tcp&quot;</span></span>
-<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/docker.sock&quot;</span></span>
-<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> unix-to-tcp</span></span>
-<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/myapp.sock&quot;</span></span>
-<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.100:8080/tcp&quot;</span></span>
-<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">mode</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0660&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb11"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> docker-proxy</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:2375/tcp&quot;</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/docker.sock&quot;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> unix-to-tcp</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/myapp.sock&quot;</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.100:8080/tcp&quot;</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">mode</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0660&quot;</span></span></code></pre></div>
 <p><strong>Access control for Unix sockets:</strong></p>
 <ul>
 <li>For <strong>filesystem sockets</strong>, access is controlled by
@@ -372,8 +353,7 @@ same network namespace can connect</li>
 <ol type="1">
 <li><strong>Filesystem permissions</strong>: By default, the socket file
 permissions are determined by the process umask. Use
-<code>[mode=0660]</code> (legacy) or <code>mode: "0660"</code> (YAML) to
-set explicit permissions.</li>
+<code>mode: "0660"</code> to set explicit permissions.</li>
 <li><strong>Abstract sockets</strong>: Accessible by any process in the
 same network namespace - use with caution. The <code>mode</code> option
 has no effect on abstract sockets.</li>
@@ -394,62 +374,51 @@ declares they are covered, report a bug in case you need it.</li>
 <h4 id="per-rule-options">Per-Rule Options</h4>
 <p>Per-rule options modify the behavior of individual forwarding
 rules.</p>
-<p><strong>Legacy format</strong> uses square brackets after the rule:
-<code>[option=value,option2=value2]</code></p>
-<p><strong>YAML format</strong> uses rule-level keys or per-backend
-keys.</p>
+<p>Options are rule-level keys or per-backend keys (in the
+<code>connect</code> list).</p>
 <h5 id="udp-timeout">UDP Timeout</h5>
 <p>Since UDP is a connectionless protocol, a timeout is necessary or
 forwarding connections may accumulate with time and exhaust resources.
 By default, if no data is sent or received on a UDP connection for 10
 seconds, the other connection is closed.</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>0.0.0.0 8000/udp  10.1.1.2 53/udp  [timeout=3600]</code></pre>
-<p><strong>YAML format:</strong></p>
-<div class="sourceCode" id="cb18"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns-forward</span></span>
-<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8000/udp&quot;</span></span>
-<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.2:53/udp&quot;</span></span>
-<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">3600</span></span></code></pre></div>
+<div class="sourceCode" id="cb12"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns-forward</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8000/udp&quot;</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.2:53/udp&quot;</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">3600</span></span></code></pre></div>
 <p><strong>Note:</strong> rinetd-uv limits UDP connections to 5000
 concurrent outgoing connections per forwarding rule (configurable via
-<code>max-udp-connections</code>) to prevent file descriptor exhaustion.
+<code>max_udp_connections</code>) to prevent file descriptor exhaustion.
 When this limit is reached, the oldest (least recently used) connection
 is automatically closed to make room for new connections.</p>
 <h5 id="source-address">Source Address</h5>
 <p>A forwarding rule option allows binding to a specific local address
 when sending data to the other end.</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>192.168.1.1 80  10.1.1.127 80  [src=10.1.1.2]</code></pre>
-<p><strong>YAML format:</strong></p>
-<div class="sourceCode" id="cb20"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
-<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.1:80/tcp&quot;</span></span>
-<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.127:80&quot;</span></span>
-<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">src</span><span class="kw">:</span><span class="at"> 10.1.1.2</span></span></code></pre></div>
+<div class="sourceCode" id="cb13"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.1:80/tcp&quot;</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.127:80&quot;</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">src</span><span class="kw">:</span><span class="at"> 10.1.1.2</span></span></code></pre></div>
 <p>Assuming the local host has two IP addresses, 10.1.1.1 and 10.1.1.2,
 this rule ensures that forwarded packets are sent using source address
 10.1.1.2.</p>
 <h5 id="tcp-keepalive">TCP Keepalive</h5>
 <p>TCP keepalive is enabled by default for all TCP connections to detect
 dead connections. To disable it for a specific forwarding rule:</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>192.168.1.1 80/tcp  10.1.1.127 80/tcp  [keepalive=off]</code></pre>
-<p><strong>YAML format:</strong></p>
-<div class="sourceCode" id="cb22"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
-<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.1:80/tcp&quot;</span></span>
-<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.127:80/tcp&quot;</span></span>
-<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">keepalive</span><span class="kw">:</span><span class="at"> </span><span class="ch">false</span></span></code></pre></div>
+<div class="sourceCode" id="cb14"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.1:80/tcp&quot;</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.127:80/tcp&quot;</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">keepalive</span><span class="kw">:</span><span class="at"> </span><span class="ch">false</span></span></code></pre></div>
 <p>When enabled, keepalive probes are sent after 60 seconds of
 inactivity.</p>
 <h5 id="backend-connect-timeout">Backend Connect Timeout</h5>
 <p>By default, TCP backend connections rely on the OS timeout (typically
-75-127 seconds on Linux). The <code>connect-timeout</code> option sets
+75-127 seconds on Linux). The <code>connect_timeout</code> option sets
 an application-level timeout for backend TCP connect attempts, allowing
 faster failure detection.</p>
 <p>This applies to TCP backend connections only. Unix domain socket
@@ -458,43 +427,32 @@ connections are instantaneous and do not use the timer.</p>
 default is used. Recommended values: 5-30 seconds for most
 deployments.</p>
 <p>The timeout can be set globally and overridden per-rule:</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>connect-timeout 10
-
-0.0.0.0 8080/tcp  10.1.1.127 80/tcp
-0.0.0.0 8081/tcp  10.1.1.128 80/tcp  [connect-timeout=5]</code></pre>
-<p><strong>YAML format:</strong></p>
-<div class="sourceCode" id="cb24"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">connect_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">10</span></span>
-<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
-<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
-<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.127:80/tcp&quot;</span></span>
-<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">5</span></span></code></pre></div>
+<div class="sourceCode" id="cb15"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">connect_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">10</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.127:80/tcp&quot;</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">5</span></span></code></pre></div>
 <h5 id="dns-refresh">DNS Refresh</h5>
 <p>For forwarding rules with backend hostnames (not IP addresses),
 <strong>rinetd-uv</strong> can automatically re-resolve DNS hostnames at
 configurable intervals. This ensures that if a backend’s IP address
 changes, new connections will use the updated address.</p>
-<p>The global default is set via <code>dns-refresh</code> /
-<code>dns_refresh</code> (see <strong>Global Options</strong>). Per-rule
-overrides:</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>0.0.0.0 8080/tcp backend.example.com 80 [dns-refresh=300]
-0.0.0.0 8081/tcp backend2.example.com 80 [dns-refresh=0]</code></pre>
-<p><strong>YAML format</strong> (per backend, or per rule as the default
-for its backends):</p>
-<div class="sourceCode" id="cb26"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
-<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
-<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">120</span><span class="at">              # default for the backends of this rule</span></span>
-<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backend.example.com:80&quot;</span></span>
-<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span><span class="at">          # this backend</span><span class="er">: </span><span class="at">overrides the rule value</span></span>
-<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backup.example.com:80&quot;</span><span class="at">   </span><span class="co"># uses the rule value (120)</span></span></code></pre></div>
+<p>The global default is set via <code>dns_refresh</code> (see
+<strong>Global Options</strong>). Per-rule overrides:</p>
+<p>Per backend, or per rule as the default for its backends:</p>
+<div class="sourceCode" id="cb16"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">120</span><span class="at">              # default for the backends of this rule</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backend.example.com:80&quot;</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span><span class="at">          # this backend</span><span class="er">: </span><span class="at">overrides the rule value</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backup.example.com:80&quot;</span><span class="at">   </span><span class="co"># uses the rule value (120)</span></span></code></pre></div>
 <p>In YAML the interval of a backend is its own
 <code>dns_refresh</code>, else the rule’s <code>dns_refresh</code>, else
 the global one. Setting <code>dns-refresh=0</code> /
@@ -528,15 +486,12 @@ Balancing</strong> in the <strong>Global Options</strong> section.</li>
 </ul>
 <h5 id="unix-socket-mode">Unix Socket Mode</h5>
 <p>Set explicit file permissions for Unix domain socket files:</p>
-<p><strong>Legacy format:</strong></p>
-<pre><code>unix:/var/run/restricted.sock 192.168.1.100 8080/tcp [mode=0660]</code></pre>
-<p><strong>YAML format:</strong></p>
-<div class="sourceCode" id="cb28"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> restricted-proxy</span></span>
-<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/restricted.sock&quot;</span></span>
-<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.100:8080/tcp&quot;</span></span>
-<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">mode</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0660&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb17"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> restricted-proxy</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/restricted.sock&quot;</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.100:8080/tcp&quot;</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">mode</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0660&quot;</span></span></code></pre></div>
 <h3 id="access-rules">Access Rules</h3>
 <p>Configuration files can contain allow and deny rules to control which
 clients can connect. Patterns are compiled when the configuration is
@@ -644,75 +599,55 @@ not needed at all, see below)</td>
 <code>::</code> normally also accepts IPv4 connections (dual-stack), and
 the system reports such clients as IPv4-mapped addresses
 (<code>::ffff:192.0.2.1</code>). They are matched as the IPv4 client
-they are, so <code>deny 192.0.2.0/24</code> applies on a <code>::</code>
-listener too, while IPv6 patterns such as <code>::/0</code> do not cover
-them. A pattern written as an IPv4-mapped address
-(<code>::ffff:192.0.2.1</code>, <code>::ffff:192.0.2.0/120</code>) is
-the same as its IPv4 form.</p>
-<h4 id="legacy-format-1">Legacy Format</h4>
-<p>In the legacy configuration format, allow and deny rules can be
-<strong>global</strong> or <strong>per-rule</strong> depending on their
-position in the configuration file.</p>
-<p><strong>Global rules</strong> appear before the first forwarding
-rule:</p>
-<pre><code># Global access control (before any forwarding rules)
-allow 192.168.2.0/24
-deny 192.168.2.10
-
-# Forwarding rules follow
-0.0.0.0 80/tcp 192.168.1.10 8080/tcp</code></pre>
+they are, so a deny rule for <code>192.0.2.0/24</code> applies on a
+<code>::</code> listener too, while IPv6 patterns such as
+<code>::/0</code> do not cover them. A pattern written as an IPv4-mapped
+address (<code>::ffff:192.0.2.1</code>,
+<code>::ffff:192.0.2.0/120</code>) is the same as its IPv4 form.</p>
+<h4 id="global-and-per-rule-rules">Global and Per-Rule Rules</h4>
+<p>Access control can be <strong>global</strong> (under
+<code>global.access</code>) or <strong>per-rule</strong> (under
+<code>rules[].access</code>).</p>
+<p><strong>Global access rules</strong> apply to all forwarding
+rules:</p>
+<div class="sourceCode" id="cb18"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">allow</span><span class="kw">:</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.0.0/16&quot;</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;10.0.0.0/24&quot;</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">deny</span><span class="kw">:</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.1.100&quot;</span></span></code></pre></div>
 <ul>
 <li>If at least one global allow rule exists, connections not matching
 any global allow rule are rejected.</li>
 <li>If a connection matches any global deny rule, it is rejected.</li>
 </ul>
-<p><strong>Per-rule access control</strong> appears after a specific
-forwarding rule:</p>
-<pre><code>0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-deny 10.0.0.100</code></pre>
+<p><strong>Per-rule access control</strong> applies only to a specific
+rule:</p>
+<div class="sourceCode" id="cb19"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.10:8080/tcp&quot;</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;192.168.0.0/16&quot;</span></span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;10.0.0.0/24&quot;</span></span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;2001:db8::/32&quot;</span></span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">deny</span><span class="kw">:</span></span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;192.168.1.100&quot;</span></span></code></pre></div>
 <ul>
-<li>Per-rule allow/deny rules apply only to the preceding forwarding
-rule.</li>
 <li>The same logic applies: if allow rules exist for a rule, connections
 must match at least one.</li>
 <li>Allow and deny lists are checked independently: a client is rejected
 if it matches any deny rule, even if it also matches an allow rule. A
-whitelist therefore needs only allow rules; adding a catch-all
-<code>deny 0.0.0.0/0</code> would reject every IPv4 client, including
-the allowed ones (and is refused, see below).</li>
+whitelist therefore needs only allow rules; adding a catch-all deny of
+<code>0.0.0.0/0</code> would reject every IPv4 client, including the
+allowed ones (and is refused, see below).</li>
 </ul>
-<h4 id="yaml-format-1">YAML Format</h4>
-<p>In YAML, access control can be <strong>global</strong> (under
-<code>global.access</code>) or <strong>per-rule</strong> (under
-<code>rules[].access</code>).</p>
-<p><strong>Global access rules</strong> apply to all forwarding
-rules:</p>
-<div class="sourceCode" id="cb31"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">access</span><span class="kw">:</span></span>
-<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">allow</span><span class="kw">:</span></span>
-<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.0.0/16&quot;</span></span>
-<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;10.0.0.0/24&quot;</span></span>
-<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">deny</span><span class="kw">:</span></span>
-<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.1.100&quot;</span></span></code></pre></div>
-<p><strong>Per-rule access control</strong> applies only to a specific
-rule:</p>
-<div class="sourceCode" id="cb32"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
-<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
-<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.10:8080/tcp&quot;</span></span>
-<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
-<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span></span>
-<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;192.168.0.0/16&quot;</span></span>
-<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;10.0.0.0/24&quot;</span></span>
-<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;2001:db8::/32&quot;</span></span>
-<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">deny</span><span class="kw">:</span></span>
-<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="kw">- </span><span class="st">&quot;192.168.1.100&quot;</span></span></code></pre></div>
 <p>Rules are evaluated in order: global allow rules first, then global
-deny, then per-rule allow, then per-rule deny. The semantics are
-identical to the legacy format.</p>
+deny, then per-rule allow, then per-rule deny.</p>
 <p><code>allow</code> and <code>deny</code> take a list or a single
 pattern (<code>deny: "192.168.1.100"</code>). Because a mistake in this
 part of the configuration could silently remove a restriction, the YAML
@@ -746,18 +681,23 @@ rules, or the rules of one forwarding rule) has allow rules but none of
 them can ever admit a client, because each is covered by deny rules (of
 the same scope or global, also several denies together) or lies outside
 the global allow rules:</p>
-<pre><code>0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-deny 0.0.0.0/0        # error: no client can connect (deny always wins)</code></pre>
+<div class="sourceCode" id="cb20"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> ssh</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:22/tcp&quot;</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.20:22&quot;</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/24&quot;</span><span class="kw">]</span></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">deny</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;0.0.0.0/0&quot;</span><span class="kw">]</span><span class="at">     </span><span class="co"># error: no client can connect (deny always wins)</span></span></code></pre></div>
 <p>A forwarding rule with deny rules only (for example
-<code>deny 0.0.0.0/0</code> and <code>deny ::/0</code>) is accepted:
-that is an explicit way to disable it.</p>
+<code>deny: ["0.0.0.0/0", "::/0"]</code>) is accepted: that is an
+explicit way to disable it.</p>
 <p>A <strong>warning</strong> is logged for a single rule that cannot
 change any decision:</p>
 <ul>
 <li>an allow rule covered by deny rules or outside the global allow
-rules, while other allow rules of the scope still work (for example
-<code>allow ::1</code> next to <code>deny ::/0</code>)</li>
+rules, while other allow rules of the scope still work (for example an
+allow of <code>::1</code> next to a deny of <code>::/0</code>)</li>
 <li>an allow or deny rule already covered by another rule of the same
 type in the same scope (including duplicates), or a per-rule deny
 covered by a global deny</li>
@@ -773,126 +713,106 @@ rule, and a per-rule IPv6 allow rule is reported as useless.</p>
 optional and have sensible defaults.</p>
 <table>
 <colgroup>
-<col style="width: 28%" />
-<col style="width: 23%" />
-<col style="width: 19%" />
-<col style="width: 28%" />
+<col style="width: 21%" />
+<col style="width: 32%" />
+<col style="width: 46%" />
 </colgroup>
 <thead>
 <tr>
-<th>Legacy name</th>
-<th>YAML name</th>
+<th>Name</th>
 <th>Default</th>
 <th>Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>logfile</code></td>
 <td><code>log_file</code></td>
 <td>(none)</td>
 <td>Path to log file</td>
 </tr>
 <tr>
-<td><code>logcommon</code></td>
 <td><code>log_common</code></td>
 <td>false</td>
 <td>Use Apache-style common log format</td>
 </tr>
 <tr>
-<td><code>pidfile</code></td>
 <td><code>pid_file</code></td>
 <td>/var/run/rinetd-uv.pid</td>
 <td>Path to PID file</td>
 </tr>
 <tr>
-<td><code>buffersize</code></td>
 <td><code>buffer_size</code></td>
 <td>65536</td>
 <td>I/O buffer size in bytes (1024-1048576)</td>
 </tr>
 <tr>
-<td><code>dns-refresh</code></td>
 <td><code>dns_refresh</code></td>
 <td>600</td>
 <td>Default DNS refresh interval in seconds (0 = disabled)</td>
 </tr>
 <tr>
-<td>(N/A)</td>
 <td><code>dns_multi_ip_expand</code></td>
 <td>true</td>
-<td>Expand backends when DNS returns multiple IPs (YAML only)</td>
+<td>Expand backends when DNS returns multiple IPs</td>
 </tr>
 <tr>
-<td>(N/A)</td>
 <td><code>dns_multi_ip_proto</code></td>
 <td>ipv4</td>
 <td>Protocol filter for DNS expansion: <code>ipv4</code>,
-<code>ipv6</code>, or <code>any</code> (YAML only)</td>
+<code>ipv6</code>, or <code>any</code></td>
 </tr>
 <tr>
-<td><code>connect-timeout</code></td>
 <td><code>connect_timeout</code></td>
 <td>0</td>
 <td>Backend TCP connect timeout in seconds (0 = OS default, max
 86400)</td>
 </tr>
 <tr>
-<td><code>pool-min-free</code></td>
 <td><code>pool_min_free</code></td>
 <td>64</td>
 <td>Minimum pooled buffers (0-10000)</td>
 </tr>
 <tr>
-<td><code>pool-max-free</code></td>
 <td><code>pool_max_free</code></td>
 <td>1024</td>
 <td>Maximum pooled buffers (1-100000)</td>
 </tr>
 <tr>
-<td><code>pool-trim-delay</code></td>
 <td><code>pool_trim_delay</code></td>
 <td>60000</td>
 <td>Pool trim delay in milliseconds (100-300000)</td>
 </tr>
 <tr>
-<td><code>listen-backlog</code></td>
 <td><code>listen_backlog</code></td>
 <td>128</td>
 <td>TCP listen backlog (1-65535)</td>
 </tr>
 <tr>
-<td><code>max-udp-connections</code></td>
 <td><code>max_udp_connections</code></td>
 <td>5000</td>
 <td>Max UDP connections per rule (1-1000000)</td>
 </tr>
 <tr>
-<td>(N/A)</td>
 <td><code>status.enabled</code></td>
 <td>false</td>
-<td>Enable status file writing (YAML only)</td>
+<td>Enable status file writing</td>
 </tr>
 <tr>
-<td><code>statusfile</code></td>
 <td><code>status.file</code></td>
 <td>(none)</td>
 <td>Path to status file</td>
 </tr>
 <tr>
-<td><code>statusinterval</code></td>
 <td><code>status.interval</code></td>
 <td>30</td>
 <td>Status file write interval in seconds</td>
 </tr>
 <tr>
-<td><code>statusformat</code></td>
 <td><code>status.format</code></td>
 <td>json</td>
 <td>Status file format: <code>json</code> or <code>text</code></td>
 </tr>
 <tr>
-<td><code>statsloginterval</code></td>
 <td><code>stats_log_interval</code></td>
 <td>60</td>
 <td>Log summary interval in seconds (0 = disabled)</td>
@@ -903,23 +823,23 @@ optional and have sensible defaults.</p>
 <p>The buffer size used for I/O operations can be configured globally.
 This affects memory usage and performance characteristics.</p>
 <p>If it’s expected that large UDP datagrams are to be processed make
-sure that <code>buffersize</code> is large enough to fit whole datagram
+sure that <code>buffer_size</code> is large enough to fit whole datagram
 (theoretical maximum datagram size is 64KB). Note that on FreeBSD it is
 required to set sysctl <code>net.inet.udp.maxdgram=65535</code> because
 default value is 9216 on modern versions.</p>
 <p><strong>Recommendations:</strong> - <strong>DNS proxy (small
-packets):</strong> <code>buffersize 4096</code> - Reduces memory usage
+packets):</strong> <code>buffer_size: 4096</code> - Reduces memory usage
 (standard DNS packets are limited to 512 bytes but EDNS0 extension
 allows up to 4KB) - <strong>HTTP proxy (medium packets):</strong>
-<code>buffersize 32768</code> - Balanced performance - <strong>High
-throughput:</strong> <code>buffersize 131072</code> - Maximum
+<code>buffer_size: 32768</code> - Balanced performance - <strong>High
+throughput:</strong> <code>buffer_size: 131072</code> - Maximum
 performance (if memory allows) - <strong>Memory-constrained
-systems:</strong> <code>buffersize 4096</code> - Minimum practical
+systems:</strong> <code>buffer_size: 4096</code> - Minimum practical
 size</p>
 <p>The buffer size multiplied by the number of concurrent connections
 determines total memory usage. For example, with 1000 concurrent
-connections: - <code>buffersize 4096</code>: ~4 MB memory -
-<code>buffersize 65536</code>: ~64 MB memory</p>
+connections: - <code>buffer_size: 4096</code>: ~4 MB memory -
+<code>buffer_size: 65536</code>: ~64 MB memory</p>
 <h4 id="buffer-pool">Buffer Pool</h4>
 <p><strong>rinetd-uv</strong> uses a dynamic buffer pool to reduce
 memory allocation overhead. The pool maintains pre-allocated buffers and
@@ -927,19 +847,19 @@ lazily trims excess memory after burst traffic subsides.</p>
 <p><strong>Memory behavior:</strong> - When traffic starts, buffers are
 allocated from the pool (or via <code>malloc()</code> if the pool is
 empty) - When traffic ends, buffers are returned to the pool up to
-<code>pool-max-free</code> - If the pool remains oversized for
-<code>pool-trim-delay</code> milliseconds, excess buffers are freed -
-Pool warming pre-allocates <code>pool-min-free</code> buffers at startup
+<code>pool_max_free</code> - If the pool remains oversized for
+<code>pool_trim_delay</code> milliseconds, excess buffers are freed -
+Pool warming pre-allocates <code>pool_min_free</code> buffers at startup
 for consistent initial performance</p>
 <p><strong>Recommendations:</strong> - <strong>Low traffic
-servers:</strong> <code>pool-min-free 16</code>
-<code>pool-max-free 128</code> - Reduces idle memory usage -
-<strong>Burst traffic servers:</strong> <code>pool-min-free 64</code>
-<code>pool-max-free 2048</code> - Handles bursts without thrashing -
-<strong>High traffic servers:</strong> <code>pool-min-free 256</code>
-<code>pool-max-free 4096</code> - Pre-allocated capacity for sustained
+servers:</strong> <code>pool_min_free: 16</code>
+<code>pool_max_free: 128</code> - Reduces idle memory usage -
+<strong>Burst traffic servers:</strong> <code>pool_min_free: 64</code>
+<code>pool_max_free: 2048</code> - Handles bursts without thrashing -
+<strong>High traffic servers:</strong> <code>pool_min_free: 256</code>
+<code>pool_max_free: 4096</code> - Pre-allocated capacity for sustained
 load - <strong>Memory-constrained:</strong>
-<code>pool-max-free 64</code> <code>pool-trim-delay 10000</code> -
+<code>pool_max_free: 64</code> <code>pool_trim_delay: 10000</code> -
 Aggressive memory reclamation</p>
 <h4 id="dns-configuration">DNS Configuration</h4>
 <p>The global DNS refresh interval sets the default for all forwarding
@@ -952,26 +872,22 @@ creation when a DNS name resolves to multiple IP addresses. When enabled
 (the default), rinetd creates separate backend entries for each IP
 address, allowing automatic load balancing without explicit
 configuration.</p>
-<p><strong>YAML format only.</strong> Load balancing needs the
-multi-backend rules of the YAML format; a legacy rule has a single
-destination and uses the first address a name resolves to. In a legacy
-file <code>dns-multi-ip-expand on</code> is a configuration error
-(<code>off</code> is accepted) and <code>dns-multi-ip-proto</code> is
-ignored with a warning; versions before 3.0 accepted both silently
-without effect. To use multi-IP load balancing, convert the file with
-<code>tools/conf2yaml.py</code>, which carries both settings over.</p>
-<div class="sourceCode" id="cb34"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
-<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_multi_ip_expand</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span></span>
-<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
-<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
-<span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web.example.com:80&quot;</span></span>
-<span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
-<span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> roundrobin</span></span></code></pre></div>
+<p>Configurations converted from the pre-3.0 format with
+<code>tools/conf2yaml.py</code> get
+<code>dns_multi_ip_expand: false</code> unless the old file enabled it,
+because the old format never expanded names.</p>
+<div class="sourceCode" id="cb21"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_multi_ip_expand</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web.example.com:80&quot;</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> roundrobin</span></span></code></pre></div>
 <p><strong>Protocol filtering</strong> (<code>dns_multi_ip_proto</code>)
 controls which IP address types are used for expansion: -
 <strong><code>ipv4</code></strong> (default): Only use IPv4 addresses,
@@ -996,7 +912,7 @@ backends named <code>hostname[0]</code>, <code>hostname[1]</code>, etc.,
 each pointing to one IP address (filtered by protocol) - If enabled but
 only one address passes the filter: that address is used, as a single
 backend - If disabled: only the first resolved IP (of either family) is
-used (legacy behavior)</p>
+used</p>
 <p><strong>Dynamic updates (YAML):</strong> When DNS refresh occurs and
 the resolved IPs change: - IPs no longer in DNS are removed: their
 backend gets no new connections, existing connections drain (the status
@@ -1033,10 +949,9 @@ number of UDP forwarding rules.</p>
 <p><strong>rinetd-uv</strong> is able to produce a log file in either of
 two formats: tab-delimited and web server-style “common log format”.</p>
 <p>By default, <strong>rinetd-uv</strong> does not produce a log file.
-To activate logging, set the <code>logfile</code> /
-<code>log_file</code> option. By default, <strong>rinetd-uv</strong>
-logs in a simple tab-delimited format containing the following
-information:</p>
+To activate logging, set the <code>log_file</code> option. By default,
+<strong>rinetd-uv</strong> logs in a simple tab-delimited format
+containing the following information:</p>
 <ul>
 <li>Date and time</li>
 <li>Client address</li>
@@ -1048,81 +963,81 @@ information:</p>
 <li>Bytes sent to client</li>
 <li>Result message</li>
 </ul>
+<p>A connection refused by the access rules never reaches a backend, so
+its entry names the forwarding rule instead: the forwarded-to host is
+the rule <code>name</code> and the port is <code>0</code>. In that field
+whitespace, control and non-ASCII characters, <code>/</code>,
+<code>"</code> and <code>\</code> are replaced with <code>_</code>, so a
+rule name cannot break the log format.</p>
 <p>To activate web server-style “common log format” logging, enable
-<code>logcommon</code> / <code>log_common</code>.</p>
+<code>log_common</code>.</p>
 <h4 id="status-reporting">Status Reporting</h4>
 <p><strong>rinetd-uv</strong> can periodically write a status file
 containing runtime statistics, useful for monitoring and debugging.</p>
-<p><strong>Legacy format configuration:</strong></p>
-<pre><code>statusfile /var/log/rinetd-uv_status.json
-statusinterval 30
-statusformat json
-statsloginterval 60</code></pre>
-<p><strong>YAML format configuration:</strong></p>
-<div class="sourceCode" id="cb37"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
-<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">status</span><span class="kw">:</span></span>
-<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">enabled</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv_status.json</span></span>
-<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span></span>
-<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">format</span><span class="kw">:</span><span class="at"> json</span></span>
-<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">stats_log_interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span></span></code></pre></div>
+<div class="sourceCode" id="cb23"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">status</span><span class="kw">:</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">enabled</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv_status.json</span></span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span></span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">format</span><span class="kw">:</span><span class="at"> json</span></span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">stats_log_interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span></span></code></pre></div>
 <h5 id="json-output-format">JSON Output Format</h5>
 <p>The JSON status file includes:</p>
-<div class="sourceCode" id="cb38"><pre
-class="sourceCode json"><code class="sourceCode json"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
-<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;timestamp&quot;</span><span class="fu">:</span> <span class="st">&quot;2026-02-02T12:00:00Z&quot;</span><span class="fu">,</span></span>
-<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;version&quot;</span><span class="fu">:</span> <span class="st">&quot;2.1.0&quot;</span><span class="fu">,</span></span>
-<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;uptime_seconds&quot;</span><span class="fu">:</span> <span class="dv">3600</span><span class="fu">,</span></span>
-<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;config_reloads&quot;</span><span class="fu">:</span> <span class="dv">2</span><span class="fu">,</span></span>
-<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;stats_since_reload&quot;</span><span class="fu">:</span> <span class="st">&quot;2026-02-02T11:30:00Z&quot;</span><span class="fu">,</span></span>
-<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;connections&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active&quot;</span><span class="fu">:</span> <span class="dv">150</span><span class="fu">,</span></span>
-<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active_tcp&quot;</span><span class="fu">:</span> <span class="dv">120</span><span class="fu">,</span></span>
-<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active_udp&quot;</span><span class="fu">:</span> <span class="dv">25</span><span class="fu">,</span></span>
-<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active_unix&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
-<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total&quot;</span><span class="fu">:</span> <span class="dv">50000</span><span class="fu">,</span></span>
-<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total_tcp&quot;</span><span class="fu">:</span> <span class="dv">45000</span><span class="fu">,</span></span>
-<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total_udp&quot;</span><span class="fu">:</span> <span class="dv">4500</span><span class="fu">,</span></span>
-<span id="cb38-15"><a href="#cb38-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total_unix&quot;</span><span class="fu">:</span> <span class="dv">500</span></span>
-<span id="cb38-16"><a href="#cb38-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb38-17"><a href="#cb38-17" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;traffic&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb38-18"><a href="#cb38-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">1073741824</span><span class="fu">,</span></span>
-<span id="cb38-19"><a href="#cb38-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">2147483648</span></span>
-<span id="cb38-20"><a href="#cb38-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb38-21"><a href="#cb38-21" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;errors&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb38-22"><a href="#cb38-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;accept&quot;</span><span class="fu">:</span> <span class="dv">0</span><span class="fu">,</span></span>
-<span id="cb38-23"><a href="#cb38-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;connect&quot;</span><span class="fu">:</span> <span class="dv">15</span><span class="fu">,</span></span>
-<span id="cb38-24"><a href="#cb38-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;denied&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
-<span id="cb38-25"><a href="#cb38-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb38-26"><a href="#cb38-26" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;buffer_pool&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb38-27"><a href="#cb38-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;buffer_size&quot;</span><span class="fu">:</span> <span class="dv">65536</span><span class="fu">,</span></span>
-<span id="cb38-28"><a href="#cb38-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;free&quot;</span><span class="fu">:</span> <span class="dv">128</span><span class="fu">,</span></span>
-<span id="cb38-29"><a href="#cb38-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_pool&quot;</span><span class="fu">:</span> <span class="dv">50000</span><span class="fu">,</span></span>
-<span id="cb38-30"><a href="#cb38-30" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_malloc&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
-<span id="cb38-31"><a href="#cb38-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb38-32"><a href="#cb38-32" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;servers&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
-<span id="cb38-33"><a href="#cb38-33" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;rules&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
-<span id="cb38-34"><a href="#cb38-34" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
-<span id="cb38-35"><a href="#cb38-35" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster&quot;</span><span class="fu">,</span></span>
-<span id="cb38-36"><a href="#cb38-36" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;algorithm&quot;</span><span class="fu">:</span> <span class="st">&quot;roundrobin&quot;</span><span class="fu">,</span></span>
-<span id="cb38-37"><a href="#cb38-37" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">50</span><span class="fu">,</span></span>
-<span id="cb38-38"><a href="#cb38-38" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">10000</span><span class="fu">,</span></span>
-<span id="cb38-39"><a href="#cb38-39" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">536870912</span><span class="fu">,</span></span>
-<span id="cb38-40"><a href="#cb38-40" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">1073741824</span><span class="fu">,</span></span>
-<span id="cb38-41"><a href="#cb38-41" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;backends&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
-<span id="cb38-42"><a href="#cb38-42" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
-<span id="cb38-43"><a href="#cb38-43" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster-backend-1&quot;</span><span class="fu">,</span></span>
-<span id="cb38-44"><a href="#cb38-44" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;healthy&quot;</span><span class="fu">:</span> <span class="kw">true</span><span class="fu">,</span></span>
-<span id="cb38-45"><a href="#cb38-45" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">25</span><span class="fu">,</span></span>
-<span id="cb38-46"><a href="#cb38-46" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">5000</span><span class="fu">,</span></span>
-<span id="cb38-47"><a href="#cb38-47" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">268435456</span><span class="fu">,</span></span>
-<span id="cb38-48"><a href="#cb38-48" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">536870912</span></span>
-<span id="cb38-49"><a href="#cb38-49" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span></span>
-<span id="cb38-50"><a href="#cb38-50" aria-hidden="true" tabindex="-1"></a>      <span class="ot">]</span></span>
-<span id="cb38-51"><a href="#cb38-51" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
-<span id="cb38-52"><a href="#cb38-52" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
-<span id="cb38-53"><a href="#cb38-53" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb24"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;timestamp&quot;</span><span class="fu">:</span> <span class="st">&quot;2026-02-02T12:00:00Z&quot;</span><span class="fu">,</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;version&quot;</span><span class="fu">:</span> <span class="st">&quot;2.1.0&quot;</span><span class="fu">,</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;uptime_seconds&quot;</span><span class="fu">:</span> <span class="dv">3600</span><span class="fu">,</span></span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;config_reloads&quot;</span><span class="fu">:</span> <span class="dv">2</span><span class="fu">,</span></span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;stats_since_reload&quot;</span><span class="fu">:</span> <span class="st">&quot;2026-02-02T11:30:00Z&quot;</span><span class="fu">,</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;connections&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active&quot;</span><span class="fu">:</span> <span class="dv">150</span><span class="fu">,</span></span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active_tcp&quot;</span><span class="fu">:</span> <span class="dv">120</span><span class="fu">,</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active_udp&quot;</span><span class="fu">:</span> <span class="dv">25</span><span class="fu">,</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;active_unix&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
+<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total&quot;</span><span class="fu">:</span> <span class="dv">50000</span><span class="fu">,</span></span>
+<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total_tcp&quot;</span><span class="fu">:</span> <span class="dv">45000</span><span class="fu">,</span></span>
+<span id="cb24-14"><a href="#cb24-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total_udp&quot;</span><span class="fu">:</span> <span class="dv">4500</span><span class="fu">,</span></span>
+<span id="cb24-15"><a href="#cb24-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total_unix&quot;</span><span class="fu">:</span> <span class="dv">500</span></span>
+<span id="cb24-16"><a href="#cb24-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb24-17"><a href="#cb24-17" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;traffic&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb24-18"><a href="#cb24-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">1073741824</span><span class="fu">,</span></span>
+<span id="cb24-19"><a href="#cb24-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">2147483648</span></span>
+<span id="cb24-20"><a href="#cb24-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb24-21"><a href="#cb24-21" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;errors&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb24-22"><a href="#cb24-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;accept&quot;</span><span class="fu">:</span> <span class="dv">0</span><span class="fu">,</span></span>
+<span id="cb24-23"><a href="#cb24-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;connect&quot;</span><span class="fu">:</span> <span class="dv">15</span><span class="fu">,</span></span>
+<span id="cb24-24"><a href="#cb24-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;denied&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
+<span id="cb24-25"><a href="#cb24-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb24-26"><a href="#cb24-26" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;buffer_pool&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb24-27"><a href="#cb24-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;buffer_size&quot;</span><span class="fu">:</span> <span class="dv">65536</span><span class="fu">,</span></span>
+<span id="cb24-28"><a href="#cb24-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;free&quot;</span><span class="fu">:</span> <span class="dv">128</span><span class="fu">,</span></span>
+<span id="cb24-29"><a href="#cb24-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_pool&quot;</span><span class="fu">:</span> <span class="dv">50000</span><span class="fu">,</span></span>
+<span id="cb24-30"><a href="#cb24-30" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_malloc&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
+<span id="cb24-31"><a href="#cb24-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb24-32"><a href="#cb24-32" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;servers&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
+<span id="cb24-33"><a href="#cb24-33" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;rules&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb24-34"><a href="#cb24-34" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
+<span id="cb24-35"><a href="#cb24-35" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster&quot;</span><span class="fu">,</span></span>
+<span id="cb24-36"><a href="#cb24-36" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;algorithm&quot;</span><span class="fu">:</span> <span class="st">&quot;roundrobin&quot;</span><span class="fu">,</span></span>
+<span id="cb24-37"><a href="#cb24-37" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">50</span><span class="fu">,</span></span>
+<span id="cb24-38"><a href="#cb24-38" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">10000</span><span class="fu">,</span></span>
+<span id="cb24-39"><a href="#cb24-39" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">536870912</span><span class="fu">,</span></span>
+<span id="cb24-40"><a href="#cb24-40" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">1073741824</span><span class="fu">,</span></span>
+<span id="cb24-41"><a href="#cb24-41" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;backends&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb24-42"><a href="#cb24-42" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
+<span id="cb24-43"><a href="#cb24-43" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster-backend-1&quot;</span><span class="fu">,</span></span>
+<span id="cb24-44"><a href="#cb24-44" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;healthy&quot;</span><span class="fu">:</span> <span class="kw">true</span><span class="fu">,</span></span>
+<span id="cb24-45"><a href="#cb24-45" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">25</span><span class="fu">,</span></span>
+<span id="cb24-46"><a href="#cb24-46" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">5000</span><span class="fu">,</span></span>
+<span id="cb24-47"><a href="#cb24-47" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">268435456</span><span class="fu">,</span></span>
+<span id="cb24-48"><a href="#cb24-48" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">536870912</span></span>
+<span id="cb24-49"><a href="#cb24-49" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span></span>
+<span id="cb24-50"><a href="#cb24-50" aria-hidden="true" tabindex="-1"></a>      <span class="ot">]</span></span>
+<span id="cb24-51"><a href="#cb24-51" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
+<span id="cb24-52"><a href="#cb24-52" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
+<span id="cb24-53"><a href="#cb24-53" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
 <h5 id="text-output-format">Text Output Format</h5>
 <p>The text format provides a human-readable summary:</p>
 <pre><code>rinetd-uv Status Report
@@ -1171,21 +1086,21 @@ field only - For YAML rules, backend names are auto-generated as
 <p>When a YAML rule has multiple backends, load balancing is
 automatically enabled. Configure the algorithm and behavior with the
 <code>load_balancing</code> section:</p>
-<div class="sourceCode" id="cb41"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
-<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
-<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.internal:8080&quot;</span></span>
-<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
-<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.internal:8080&quot;</span></span>
-<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
-<span id="cb41-9"><a href="#cb41-9" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
-<span id="cb41-10"><a href="#cb41-10" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> roundrobin</span></span>
-<span id="cb41-11"><a href="#cb41-11" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">health_threshold</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
-<span id="cb41-12"><a href="#cb41-12" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">recovery_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span></span>
-<span id="cb41-13"><a href="#cb41-13" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_ttl</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span></span>
-<span id="cb41-14"><a href="#cb41-14" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_max_entries</span><span class="kw">:</span><span class="at"> </span><span class="dv">10000</span></span></code></pre></div>
+<div class="sourceCode" id="cb27"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.internal:8080&quot;</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.internal:8080&quot;</span></span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> roundrobin</span></span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">health_threshold</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">recovery_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span></span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_ttl</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_max_entries</span><span class="kw">:</span><span class="at"> </span><span class="dv">10000</span></span></code></pre></div>
 <h4 id="algorithms">Algorithms</h4>
 <table>
 <colgroup>
@@ -1223,16 +1138,16 @@ to same backend (unless unhealthy).</td>
 <p><strong>Default:</strong> <code>roundrobin</code></p>
 <h4 id="weighted-distribution">Weighted Distribution</h4>
 <p>Weights control the proportion of traffic each backend receives:</p>
-<div class="sourceCode" id="cb42"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.example.com:8080&quot;</span></span>
-<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span><span class="at">    # Receives 3/6 = 50% of traffic</span></span>
-<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.example.com:8080&quot;</span></span>
-<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span><span class="at">    # Receives 2/6 = 33% of traffic</span></span>
-<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb42-8"><a href="#cb42-8" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web3.example.com:8080&quot;</span></span>
-<span id="cb42-9"><a href="#cb42-9" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span><span class="at">    # Receives 1/6 = 17% of traffic</span></span></code></pre></div>
+<div class="sourceCode" id="cb28"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.example.com:8080&quot;</span></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span><span class="at">    # Receives 3/6 = 50% of traffic</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.example.com:8080&quot;</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span><span class="at">    # Receives 2/6 = 33% of traffic</span></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web3.example.com:8080&quot;</span></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span><span class="at">    # Receives 1/6 = 17% of traffic</span></span></code></pre></div>
 <p>Weights are respected by <code>roundrobin</code> and
 <code>random</code> algorithms. The <code>leastconn</code> algorithm
 considers weights as a tiebreaker.</p>
@@ -1258,10 +1173,10 @@ backend reaches the failure threshold.</p>
 Persistence)</h4>
 <p>Client affinity ensures the same client IP is routed to the same
 backend within a time window:</p>
-<div class="sourceCode" id="cb43"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="fu">load_balancing</span><span class="kw">:</span></span>
-<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">affinity_ttl</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span><span class="at">            # 5 minutes</span></span>
-<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">affinity_max_entries</span><span class="kw">:</span><span class="at"> </span><span class="dv">10000</span><span class="at">  # Maximum tracked clients</span></span></code></pre></div>
+<div class="sourceCode" id="cb29"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="fu">load_balancing</span><span class="kw">:</span></span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">affinity_ttl</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span><span class="at">            # 5 minutes</span></span>
+<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">affinity_max_entries</span><span class="kw">:</span><span class="at"> </span><span class="dv">10000</span><span class="at">  # Maximum tracked clients</span></span></code></pre></div>
 <ul>
 <li><strong>TTL:</strong> Time-to-live in seconds. Each connection
 refreshes the timer. (Default: 0 = disabled, max: 2592000)</li>
@@ -1322,236 +1237,169 @@ options:</p>
 </tr>
 </tbody>
 </table>
-<h3 id="include-directive-legacy-format-only">Include Directive (legacy
-format only)</h3>
-<p>Configuration files can include other configuration files using the
-<code>include</code> directive. This allows splitting large
-configurations into multiple files for better organization and
-maintainability.</p>
-<pre><code>include pattern</code></pre>
-<p>The <code>pattern</code> can be: - <strong>Single file</strong>:
-<code>include servers.conf</code> - <strong>Wildcard pattern</strong>:
-<code>include conf.d/*.conf</code> - <strong>Absolute path</strong>:
-<code>include /etc/rinetd-uv/servers.conf</code> - <strong>Relative
-path</strong>: Resolved relative to the current config file’s
-directory</p>
-<p><strong>Features:</strong></p>
+<h3 id="include">Include</h3>
+<p>The main configuration file can pull forwarding rules from other
+files with a top-level <code>include</code> key. This allows splitting a
+large configuration, or letting packages and tools drop rule files into
+a directory.</p>
+<div class="sourceCode" id="cb30"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">log_file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv.log</span></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/8&quot;</span><span class="kw">]</span></span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a><span class="fu">include</span><span class="kw">:</span></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="st">&quot;/etc/rinetd-uv.d/*.yaml&quot;</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="st">&quot;extra/database.yaml&quot;</span></span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web</span></span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.10:8080&quot;</span></span></code></pre></div>
+<p>An included file has the same structure, but may contain
+<strong>only</strong> a <code>rules</code> list:</p>
+<div class="sourceCode" id="cb31"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="co"># /etc/rinetd-uv.d/10-dns.yaml</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:53/udp&quot;</span></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;10.1.1.53:53/udp&quot;</span></span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/24&quot;</span><span class="kw">]</span></span></code></pre></div>
+<p><strong>Behavior:</strong></p>
 <ul>
-<li><strong>Wildcard Support</strong>: Use glob patterns like
-<code>*.conf</code> or <code>server-*.conf</code> to include multiple
-files</li>
-<li><strong>Nested Includes</strong>: Included files can include other
-files (up to 10 levels deep)</li>
-<li><strong>Circular Detection</strong>: Automatically prevents circular
-includes</li>
-<li><strong>Depth Limit</strong>: Maximum include depth is 10 levels to
-prevent infinite recursion</li>
-<li><strong>Optional Includes</strong>: If a pattern matches no files, a
-warning is logged but parsing continues</li>
-<li><strong>Sorted Loading</strong>: When using wildcards, files are
-loaded in alphabetical order</li>
+<li><code>include</code> takes one pattern or a list of patterns.
+Relative patterns are resolved against the directory of the main
+configuration file, not the working directory.</li>
+<li>Wildcards (<code>*</code>, <code>?</code>, <code>[...]</code>) are
+expanded; the matching files of each pattern are read in alphabetical
+order. Directories matched by a wildcard are skipped.</li>
+<li>A wildcard pattern that matches nothing only logs a warning (an
+empty drop-in directory is normal); a pattern without wildcards that
+matches nothing is an error.</li>
+<li>Rules from included files are added after the rules of the main
+file. Rule names must be unique across all files, and the usual checks
+(duplicate bind addresses, access rule analysis) cover all files
+together.</li>
+<li>Included files are re-read on SIGHUP, so a file added to an included
+directory becomes active with the next reload.</li>
 </ul>
-<p><strong>Examples:</strong></p>
-<pre><code># Include a single file
-include /etc/rinetd-uv.d/database-servers.conf
-
-# Include all .conf files from a directory
-include /etc/rinetd-uv.d/*.conf
-
-# Organized configuration structure
-logfile /var/log/rinetd-uv.log
-pidfile /var/run/rinetd-uv.pid
-
-allow 10.0.0.0/24
-deny 10.0.0.100
-
-include conf.d/web-servers.conf
-include conf.d/database-servers.conf
-include conf.d/dns-servers.conf</code></pre>
-<p><strong>Error handling:</strong></p>
+<p><strong>Restrictions</strong> (each is a configuration error):</p>
 <ul>
-<li><strong>No matches</strong>: If a pattern matches no files, a
-warning is logged and parsing continues</li>
-<li><strong>Circular includes</strong>: Detected and causes immediate
-error</li>
-<li><strong>Maximum depth exceeded</strong>: More than 10 levels of
-nesting causes an error</li>
-<li><strong>File not found</strong>: Individual file errors cause
-immediate failure</li>
-<li><strong>Permission denied</strong>: Causes immediate error</li>
+<li>An included file may not contain <code>global</code>,
+<code>include</code> or any other top-level key than <code>rules</code>.
+Global settings and the global access rules - which apply to every
+forwarding rule - stay in the main file, where they are reviewed in one
+place; an included file cannot loosen them.</li>
+<li>Includes do not nest, and no file may be read twice (two patterns
+matching the same file, or a pattern matching the main file).</li>
+<li>At most 1024 files can be included.</li>
 </ul>
 <h2 id="example-configuration">EXAMPLE CONFIGURATION</h2>
-<h3 id="legacy-format-2">Legacy Format</h3>
-<pre><code># rinetd-uv.conf - example configuration
-
-# Logging
-logfile /var/log/rinetd-uv.log
-# logcommon  # Use Apache-style logging (default: off)
-
-# PID file (default: /var/run/rinetd-uv.pid)
-pidfile /var/run/rinetd-uv.pid
-
-# Buffer size (1024-1048576, default: 65536)
-buffersize 65536
-
-# Buffer pool configuration
-pool-min-free 64          # Min buffers to keep (0-10000, default: 64)
-pool-max-free 1024        # Max buffers before trimming (1-100000, default: 1024)
-pool-trim-delay 60000     # Trim delay in milliseconds (100-300000, default: 60000)
-
-# DNS refresh interval (default: 600 seconds = 10 minutes)
-dns-refresh 600
-
-# DNS multi-IP load balancing (dns-multi-ip-expand) is available only in the
-# YAML format; convert this file with tools/conf2yaml.py to use it.
-
-# Listen backlog (1-65535, default: 128)
-listen-backlog 128
-
-# Maximum UDP connections per forwarding rule (1-1000000, default: 5000)
-max-udp-connections 5000
-
-# Status reporting
-statusfile /var/log/rinetd-uv_status.json
-statusinterval 30         # Write interval in seconds (default: 30)
-statusformat json         # json or text (default: json)
-statsloginterval 60       # Log summary interval, 0 to disable (default: 60)
-
-# Global access control (before any forwarding rules)
-# Patterns: exact address or CIDR prefix (no wildcards). If any allow rule
-# exists, only matching clients may connect to any forwarding rule; deny rules
-# always take precedence over allow rules.
-allow 192.168.2.0/24
-allow 10.0.0.0/8
-deny 192.168.2.16/28
-allow fe80::/10
-allow 2001:db8::/32
-deny 2001:db8:bad::/48
-
-# Include other configuration files
-include /etc/rinetd-uv.d/*.conf
-# include conf.d/servers.conf
-
-# TCP forwarding examples
-# Format: bindaddress bindport connectaddress connectport [options]
-# Options: [timeout=N,src=address,keepalive=on/off,dns-refresh=N,mode=octal]
-0.0.0.0 80/tcp 192.168.1.10 8080/tcp
-192.168.0.1 https server.example.com 8443 [src=192.168.1.1]
-0.0.0.0 444 api.example.com 444 [dns-refresh=60]
-:: http ipv6.google.com http
-
-# UDP forwarding example
-0.0.0.0 53/udp 8.8.8.8 53/udp [timeout=30]
-
-# Unix domain socket forwarding examples
-0.0.0.0 2375/tcp unix:/var/run/docker.sock
-unix:/var/run/myapp.sock 192.168.1.100 8080/tcp [mode=0660]
-
-# Per-rule access control (applies to preceding forwarding rule)
-0.0.0.0 22 192.168.1.20 22
-allow 10.0.0.0/24
-</code></pre>
-<h3 id="yaml-format-2">YAML Format</h3>
-<div class="sourceCode" id="cb47"><pre
-class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a><span class="co"># rinetd-uv.yaml - example configuration with load balancing</span></span>
-<span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-3"><a href="#cb47-3" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
-<span id="cb47-4"><a href="#cb47-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Logging</span></span>
-<span id="cb47-5"><a href="#cb47-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">log_file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv.log</span></span>
-<span id="cb47-6"><a href="#cb47-6" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># log_common: false       # Apache-style logging (default: false)</span></span>
-<span id="cb47-7"><a href="#cb47-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-8"><a href="#cb47-8" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># PID file (default: /var/run/rinetd-uv.pid)</span></span>
-<span id="cb47-9"><a href="#cb47-9" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pid_file</span><span class="kw">:</span><span class="at"> /var/run/rinetd-uv.pid</span></span>
-<span id="cb47-10"><a href="#cb47-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-11"><a href="#cb47-11" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Buffer size (1024-1048576, default: 65536)</span></span>
-<span id="cb47-12"><a href="#cb47-12" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">buffer_size</span><span class="kw">:</span><span class="at"> </span><span class="dv">65536</span></span>
-<span id="cb47-13"><a href="#cb47-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-14"><a href="#cb47-14" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Buffer pool configuration</span></span>
-<span id="cb47-15"><a href="#cb47-15" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pool_min_free</span><span class="kw">:</span><span class="at"> </span><span class="dv">64</span><span class="at">         # Min buffers to keep (0-10000, default</span><span class="er">: </span><span class="at">64)</span></span>
-<span id="cb47-16"><a href="#cb47-16" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pool_max_free</span><span class="kw">:</span><span class="at"> </span><span class="dv">1024</span><span class="at">       # Max buffers before trimming (1-100000, default</span><span class="er">: </span><span class="at">1024)</span></span>
-<span id="cb47-17"><a href="#cb47-17" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pool_trim_delay</span><span class="kw">:</span><span class="at"> </span><span class="dv">60000</span><span class="at">    # Trim delay in milliseconds (100-300000, default</span><span class="er">: </span><span class="at">60000)</span></span>
-<span id="cb47-18"><a href="#cb47-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-19"><a href="#cb47-19" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># DNS configuration</span></span>
-<span id="cb47-20"><a href="#cb47-20" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">600</span><span class="at">          # DNS refresh interval in seconds (default</span><span class="er">: </span><span class="at">600)</span></span>
-<span id="cb47-21"><a href="#cb47-21" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_multi_ip_expand</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span><span class="co"> # Expand multi-IP DNS to backends (default: true for YAML)</span></span>
-<span id="cb47-22"><a href="#cb47-22" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_multi_ip_proto</span><span class="kw">:</span><span class="at"> ipv4  # ipv4, ipv6, or any (default</span><span class="er">: </span><span class="at">ipv4)</span></span>
-<span id="cb47-23"><a href="#cb47-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-24"><a href="#cb47-24" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Network settings</span></span>
-<span id="cb47-25"><a href="#cb47-25" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">listen_backlog</span><span class="kw">:</span><span class="at"> </span><span class="dv">128</span><span class="at">       # TCP listen backlog (1-65535, default</span><span class="er">: </span><span class="at">128)</span></span>
-<span id="cb47-26"><a href="#cb47-26" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">max_udp_connections</span><span class="kw">:</span><span class="at"> </span><span class="dv">5000</span><span class="co"> # Max UDP connections per rule (1-1000000, default: 5000)</span></span>
-<span id="cb47-27"><a href="#cb47-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-28"><a href="#cb47-28" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Status reporting</span></span>
-<span id="cb47-29"><a href="#cb47-29" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">status</span><span class="kw">:</span></span>
-<span id="cb47-30"><a href="#cb47-30" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">enabled</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb47-31"><a href="#cb47-31" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv_status.json</span></span>
-<span id="cb47-32"><a href="#cb47-32" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span><span class="at">            # Write interval in seconds (default</span><span class="er">: </span><span class="at">30)</span></span>
-<span id="cb47-33"><a href="#cb47-33" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">format</span><span class="kw">:</span><span class="at"> json            # json or text (default</span><span class="er">: </span><span class="at">json)</span></span>
-<span id="cb47-34"><a href="#cb47-34" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">stats_log_interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span><span class="at">    # Log summary interval, 0 to disable (default</span><span class="er">: </span><span class="at">60)</span></span>
-<span id="cb47-35"><a href="#cb47-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-36"><a href="#cb47-36" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Global access control (applied to all rules before per-rule rules)</span></span>
-<span id="cb47-37"><a href="#cb47-37" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">access</span><span class="kw">:</span></span>
-<span id="cb47-38"><a href="#cb47-38" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">allow</span><span class="kw">:</span></span>
-<span id="cb47-39"><a href="#cb47-39" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;10.0.0.0/8&quot;</span></span>
-<span id="cb47-40"><a href="#cb47-40" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.0.0/16&quot;</span></span>
-<span id="cb47-41"><a href="#cb47-41" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">deny</span><span class="kw">:</span></span>
-<span id="cb47-42"><a href="#cb47-42" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.1.100&quot;</span></span>
-<span id="cb47-43"><a href="#cb47-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-44"><a href="#cb47-44" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
-<span id="cb47-45"><a href="#cb47-45" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Simple 1:1 forwarding (equivalent to legacy format)</span></span>
-<span id="cb47-46"><a href="#cb47-46" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> simple-forward</span></span>
-<span id="cb47-47"><a href="#cb47-47" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
-<span id="cb47-48"><a href="#cb47-48" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.10:8080&quot;</span></span>
-<span id="cb47-49"><a href="#cb47-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-50"><a href="#cb47-50" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Load balanced web servers with weighted round-robin</span></span>
-<span id="cb47-51"><a href="#cb47-51" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
-<span id="cb47-52"><a href="#cb47-52" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span></span>
-<span id="cb47-53"><a href="#cb47-53" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;0.0.0.0:443/tcp&quot;</span></span>
-<span id="cb47-54"><a href="#cb47-54" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;[::]:443/tcp&quot;</span></span>
-<span id="cb47-55"><a href="#cb47-55" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb47-56"><a href="#cb47-56" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.internal:8443&quot;</span></span>
-<span id="cb47-57"><a href="#cb47-57" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
-<span id="cb47-58"><a href="#cb47-58" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.internal:8443&quot;</span></span>
-<span id="cb47-59"><a href="#cb47-59" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
-<span id="cb47-60"><a href="#cb47-60" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web3.internal:8443&quot;</span></span>
-<span id="cb47-61"><a href="#cb47-61" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
-<span id="cb47-62"><a href="#cb47-62" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
-<span id="cb47-63"><a href="#cb47-63" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> roundrobin</span></span>
-<span id="cb47-64"><a href="#cb47-64" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">health_threshold</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
-<span id="cb47-65"><a href="#cb47-65" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">recovery_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span></span>
-<span id="cb47-66"><a href="#cb47-66" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
-<span id="cb47-67"><a href="#cb47-67" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/8&quot;</span><span class="kw">,</span><span class="at"> </span><span class="st">&quot;192.168.0.0/16&quot;</span><span class="kw">]</span></span>
-<span id="cb47-68"><a href="#cb47-68" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-69"><a href="#cb47-69" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># DNS servers with least-connections algorithm</span></span>
-<span id="cb47-70"><a href="#cb47-70" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns-lb</span></span>
-<span id="cb47-71"><a href="#cb47-71" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:53/udp&quot;</span></span>
-<span id="cb47-72"><a href="#cb47-72" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb47-73"><a href="#cb47-73" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;8.8.8.8:53/udp&quot;</span></span>
-<span id="cb47-74"><a href="#cb47-74" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;8.8.4.4:53/udp&quot;</span></span>
-<span id="cb47-75"><a href="#cb47-75" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;1.1.1.1:53/udp&quot;</span></span>
-<span id="cb47-76"><a href="#cb47-76" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
-<span id="cb47-77"><a href="#cb47-77" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> leastconn</span></span>
-<span id="cb47-78"><a href="#cb47-78" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">10</span></span>
-<span id="cb47-79"><a href="#cb47-79" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-80"><a href="#cb47-80" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Application servers with sticky sessions</span></span>
-<span id="cb47-81"><a href="#cb47-81" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> app-cluster</span></span>
-<span id="cb47-82"><a href="#cb47-82" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
-<span id="cb47-83"><a href="#cb47-83" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb47-84"><a href="#cb47-84" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;app1.internal:3000&quot;</span></span>
-<span id="cb47-85"><a href="#cb47-85" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span></span>
-<span id="cb47-86"><a href="#cb47-86" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;app2.internal:3000&quot;</span></span>
-<span id="cb47-87"><a href="#cb47-87" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span></span>
-<span id="cb47-88"><a href="#cb47-88" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
-<span id="cb47-89"><a href="#cb47-89" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> iphash</span></span>
-<span id="cb47-90"><a href="#cb47-90" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_ttl</span><span class="kw">:</span><span class="at"> </span><span class="dv">3600</span></span>
-<span id="cb47-91"><a href="#cb47-91" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_max_entries</span><span class="kw">:</span><span class="at"> </span><span class="dv">50000</span></span>
-<span id="cb47-92"><a href="#cb47-92" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">keepalive</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb47-93"><a href="#cb47-93" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb47-94"><a href="#cb47-94" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Docker socket proxy</span></span>
-<span id="cb47-95"><a href="#cb47-95" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> docker-proxy</span></span>
-<span id="cb47-96"><a href="#cb47-96" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:2375/tcp&quot;</span></span>
-<span id="cb47-97"><a href="#cb47-97" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/docker.sock&quot;</span></span>
-<span id="cb47-98"><a href="#cb47-98" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
-<span id="cb47-99"><a href="#cb47-99" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/24&quot;</span><span class="kw">]</span></span></code></pre></div>
+<div class="sourceCode" id="cb32"><pre
+class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="co"># rinetd-uv.yaml - example configuration</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="fu">global</span><span class="kw">:</span></span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Logging</span></span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">log_file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv.log</span></span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># log_common: false       # Apache-style logging (default: false)</span></span>
+<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># PID file (default: /var/run/rinetd-uv.pid)</span></span>
+<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pid_file</span><span class="kw">:</span><span class="at"> /var/run/rinetd-uv.pid</span></span>
+<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Buffer size (1024-1048576, default: 65536)</span></span>
+<span id="cb32-12"><a href="#cb32-12" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">buffer_size</span><span class="kw">:</span><span class="at"> </span><span class="dv">65536</span></span>
+<span id="cb32-13"><a href="#cb32-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-14"><a href="#cb32-14" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Buffer pool configuration</span></span>
+<span id="cb32-15"><a href="#cb32-15" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pool_min_free</span><span class="kw">:</span><span class="at"> </span><span class="dv">64</span><span class="at">         # Min buffers to keep (0-10000, default</span><span class="er">: </span><span class="at">64)</span></span>
+<span id="cb32-16"><a href="#cb32-16" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pool_max_free</span><span class="kw">:</span><span class="at"> </span><span class="dv">1024</span><span class="at">       # Max buffers before trimming (1-100000, default</span><span class="er">: </span><span class="at">1024)</span></span>
+<span id="cb32-17"><a href="#cb32-17" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pool_trim_delay</span><span class="kw">:</span><span class="at"> </span><span class="dv">60000</span><span class="at">    # Trim delay in milliseconds (100-300000, default</span><span class="er">: </span><span class="at">60000)</span></span>
+<span id="cb32-18"><a href="#cb32-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-19"><a href="#cb32-19" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># DNS configuration</span></span>
+<span id="cb32-20"><a href="#cb32-20" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">600</span><span class="at">          # DNS refresh interval in seconds (default</span><span class="er">: </span><span class="at">600)</span></span>
+<span id="cb32-21"><a href="#cb32-21" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_multi_ip_expand</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span><span class="co"> # Expand multi-IP DNS to backends (default: true)</span></span>
+<span id="cb32-22"><a href="#cb32-22" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">dns_multi_ip_proto</span><span class="kw">:</span><span class="at"> ipv4  # ipv4, ipv6, or any (default</span><span class="er">: </span><span class="at">ipv4)</span></span>
+<span id="cb32-23"><a href="#cb32-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-24"><a href="#cb32-24" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Network settings</span></span>
+<span id="cb32-25"><a href="#cb32-25" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">listen_backlog</span><span class="kw">:</span><span class="at"> </span><span class="dv">128</span><span class="at">       # TCP listen backlog (1-65535, default</span><span class="er">: </span><span class="at">128)</span></span>
+<span id="cb32-26"><a href="#cb32-26" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">max_udp_connections</span><span class="kw">:</span><span class="at"> </span><span class="dv">5000</span><span class="co"> # Max UDP connections per rule (1-1000000, default: 5000)</span></span>
+<span id="cb32-27"><a href="#cb32-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-28"><a href="#cb32-28" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Status reporting</span></span>
+<span id="cb32-29"><a href="#cb32-29" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">status</span><span class="kw">:</span></span>
+<span id="cb32-30"><a href="#cb32-30" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">enabled</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb32-31"><a href="#cb32-31" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">file</span><span class="kw">:</span><span class="at"> /var/log/rinetd-uv_status.json</span></span>
+<span id="cb32-32"><a href="#cb32-32" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span><span class="at">            # Write interval in seconds (default</span><span class="er">: </span><span class="at">30)</span></span>
+<span id="cb32-33"><a href="#cb32-33" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">format</span><span class="kw">:</span><span class="at"> json            # json or text (default</span><span class="er">: </span><span class="at">json)</span></span>
+<span id="cb32-34"><a href="#cb32-34" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">stats_log_interval</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span><span class="at">    # Log summary interval, 0 to disable (default</span><span class="er">: </span><span class="at">60)</span></span>
+<span id="cb32-35"><a href="#cb32-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-36"><a href="#cb32-36" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Global access control (applied to all rules before per-rule rules)</span></span>
+<span id="cb32-37"><a href="#cb32-37" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb32-38"><a href="#cb32-38" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">allow</span><span class="kw">:</span></span>
+<span id="cb32-39"><a href="#cb32-39" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;10.0.0.0/8&quot;</span></span>
+<span id="cb32-40"><a href="#cb32-40" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.0.0/16&quot;</span></span>
+<span id="cb32-41"><a href="#cb32-41" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">deny</span><span class="kw">:</span></span>
+<span id="cb32-42"><a href="#cb32-42" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;192.168.1.100&quot;</span></span>
+<span id="cb32-43"><a href="#cb32-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-44"><a href="#cb32-44" aria-hidden="true" tabindex="-1"></a><span class="co"># More rule files (may contain only &#39;rules&#39;); a missing directory only warns</span></span>
+<span id="cb32-45"><a href="#cb32-45" aria-hidden="true" tabindex="-1"></a><span class="fu">include</span><span class="kw">:</span></span>
+<span id="cb32-46"><a href="#cb32-46" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="st">&quot;/etc/rinetd-uv.d/*.yaml&quot;</span></span>
+<span id="cb32-47"><a href="#cb32-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-48"><a href="#cb32-48" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
+<span id="cb32-49"><a href="#cb32-49" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Simple 1:1 forwarding</span></span>
+<span id="cb32-50"><a href="#cb32-50" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> simple-forward</span></span>
+<span id="cb32-51"><a href="#cb32-51" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:80/tcp&quot;</span></span>
+<span id="cb32-52"><a href="#cb32-52" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.10:8080&quot;</span></span>
+<span id="cb32-53"><a href="#cb32-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-54"><a href="#cb32-54" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Load balanced web servers with weighted round-robin</span></span>
+<span id="cb32-55"><a href="#cb32-55" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-cluster</span></span>
+<span id="cb32-56"><a href="#cb32-56" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span></span>
+<span id="cb32-57"><a href="#cb32-57" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;0.0.0.0:443/tcp&quot;</span></span>
+<span id="cb32-58"><a href="#cb32-58" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="st">&quot;[::]:443/tcp&quot;</span></span>
+<span id="cb32-59"><a href="#cb32-59" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb32-60"><a href="#cb32-60" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web1.internal:8443&quot;</span></span>
+<span id="cb32-61"><a href="#cb32-61" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
+<span id="cb32-62"><a href="#cb32-62" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web2.internal:8443&quot;</span></span>
+<span id="cb32-63"><a href="#cb32-63" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
+<span id="cb32-64"><a href="#cb32-64" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;web3.internal:8443&quot;</span></span>
+<span id="cb32-65"><a href="#cb32-65" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">weight</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
+<span id="cb32-66"><a href="#cb32-66" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
+<span id="cb32-67"><a href="#cb32-67" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> roundrobin</span></span>
+<span id="cb32-68"><a href="#cb32-68" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">health_threshold</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
+<span id="cb32-69"><a href="#cb32-69" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">recovery_timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">30</span></span>
+<span id="cb32-70"><a href="#cb32-70" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb32-71"><a href="#cb32-71" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/8&quot;</span><span class="kw">,</span><span class="at"> </span><span class="st">&quot;192.168.0.0/16&quot;</span><span class="kw">]</span></span>
+<span id="cb32-72"><a href="#cb32-72" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-73"><a href="#cb32-73" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># DNS servers with least-connections algorithm</span></span>
+<span id="cb32-74"><a href="#cb32-74" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dns-lb</span></span>
+<span id="cb32-75"><a href="#cb32-75" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:53/udp&quot;</span></span>
+<span id="cb32-76"><a href="#cb32-76" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb32-77"><a href="#cb32-77" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;8.8.8.8:53/udp&quot;</span></span>
+<span id="cb32-78"><a href="#cb32-78" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;8.8.4.4:53/udp&quot;</span></span>
+<span id="cb32-79"><a href="#cb32-79" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;1.1.1.1:53/udp&quot;</span></span>
+<span id="cb32-80"><a href="#cb32-80" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
+<span id="cb32-81"><a href="#cb32-81" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> leastconn</span></span>
+<span id="cb32-82"><a href="#cb32-82" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">10</span></span>
+<span id="cb32-83"><a href="#cb32-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-84"><a href="#cb32-84" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Application servers with sticky sessions</span></span>
+<span id="cb32-85"><a href="#cb32-85" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> app-cluster</span></span>
+<span id="cb32-86"><a href="#cb32-86" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
+<span id="cb32-87"><a href="#cb32-87" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb32-88"><a href="#cb32-88" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;app1.internal:3000&quot;</span></span>
+<span id="cb32-89"><a href="#cb32-89" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span></span>
+<span id="cb32-90"><a href="#cb32-90" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;app2.internal:3000&quot;</span></span>
+<span id="cb32-91"><a href="#cb32-91" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">60</span></span>
+<span id="cb32-92"><a href="#cb32-92" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">load_balancing</span><span class="kw">:</span></span>
+<span id="cb32-93"><a href="#cb32-93" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">algorithm</span><span class="kw">:</span><span class="at"> iphash</span></span>
+<span id="cb32-94"><a href="#cb32-94" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_ttl</span><span class="kw">:</span><span class="at"> </span><span class="dv">3600</span></span>
+<span id="cb32-95"><a href="#cb32-95" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">affinity_max_entries</span><span class="kw">:</span><span class="at"> </span><span class="dv">50000</span></span>
+<span id="cb32-96"><a href="#cb32-96" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">keepalive</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb32-97"><a href="#cb32-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-98"><a href="#cb32-98" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="co"># Docker socket proxy</span></span>
+<span id="cb32-99"><a href="#cb32-99" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> docker-proxy</span></span>
+<span id="cb32-100"><a href="#cb32-100" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:2375/tcp&quot;</span></span>
+<span id="cb32-101"><a href="#cb32-101" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/docker.sock&quot;</span></span>
+<span id="cb32-102"><a href="#cb32-102" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">access</span><span class="kw">:</span></span>
+<span id="cb32-103"><a href="#cb32-103" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">allow</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">&quot;10.0.0.0/24&quot;</span><span class="kw">]</span></span></code></pre></div>
 <h2 id="reinitializing-rinetd-uv">REINITIALIZING RINETD-UV</h2>
 <p>The SIGHUP signal can be used to cause <strong>rinetd-uv</strong> to
 reload its configuration file.</p>
@@ -1562,11 +1410,11 @@ naturally.</p>
 stateless at the transport level, the next packet from a client
 automatically creates a new session using the updated configuration.
 This also means that load balancing affinity is reset on reload.</p>
-<div class="sourceCode" id="cb48"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="bu">kill</span> <span class="at">-HUP</span> <span class="va">$(</span><span class="fu">cat</span> /var/run/rinetd-uv.pid<span class="va">)</span></span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="bu">kill</span> <span class="at">-HUP</span> <span class="va">$(</span><span class="fu">cat</span> /var/run/rinetd-uv.pid<span class="va">)</span></span></code></pre></div>
 <p>Or simply:</p>
-<div class="sourceCode" id="cb49"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="fu">killall</span> <span class="at">-HUP</span> rinetd-uv</span></code></pre></div>
+<div class="sourceCode" id="cb34"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="fu">killall</span> <span class="at">-HUP</span> rinetd-uv</span></code></pre></div>
 <h2 id="bugs-and-limitations">BUGS AND LIMITATIONS</h2>
 <p><strong>rinetd-uv</strong> only redirects protocols which use a
 single TCP or UDP channel. This rules out ancient protocols like FTP or
@@ -1576,10 +1424,9 @@ really came from. This cannot be corrected; however, the log produced by
 <strong>rinetd-uv</strong> provides a way to obtain this
 information.</p>
 <p>Two rules with the same effective source ip/port and different
-destination ip/port are not allowed. With YAML config file problem will
-be recognized on parsing stage, with legacy config you’ll get “Address
-already in use” or similar error. Note that <code>0.0.0.0</code> (IPv4)
-and <code>::</code> (IPv6) effectively mean the same (both would bind to
+destination ip/port are not allowed. Such a configuration is rejected
+when it is loaded. Note that <code>0.0.0.0</code> (IPv4) and
+<code>::</code> (IPv6) effectively mean the same (both would bind to
 “any” address). Checking may also fail on edge cases like unix: sockets
 accessed via symlink.</p>
 <p><strong>rinetd-uv</strong> does not implement backpressure (flow
@@ -1592,15 +1439,18 @@ well-behaved clients and backends, but could be exploited in adversarial
 scenarios where an attacker deliberately sends data rapidly while
 receiving slowly.</p>
 <h3 id="incompatibilities">Incompatibilities</h3>
-<p><strong>rinetd-uv</strong> was meant as drop-in replacement for
-<strong>rinetd</strong>, although there are some differences</p>
+<p><strong>rinetd-uv</strong> started as a drop-in replacement for
+<strong>rinetd</strong>; since 3.0 it is not one any more:</p>
 <ul>
+<li>since 3.0 the configuration is YAML only; the line-based format of
+the original <strong>rinetd</strong> is rejected at startup (convert it
+with <code>tools/conf2yaml.py</code>, see
+<strong>CONFIGURATION</strong>)</li>
 <li>logging format and behavior changed slightly: date is in the iso8601
 format (yyyy-mm-ddThh:mm:ss+tz:tz), for every connection 2 lines are
 logged - one with ‘open’ result and one with ‘done-’ result (this entry
 contains valid values for transferred data sizes)</li>
-<li><code>pidlogfile</code> option was renamed to
-<code>pidfile</code></li>
+<li>the <code>pidlogfile</code> option became <code>pid_file</code></li>
 <li>since 3.0 allow/deny patterns are exact addresses or CIDR prefixes;
 the <code>*</code> and <code>?</code> wildcards of the original
 <strong>rinetd</strong> are rejected at startup (see <a
@@ -1620,15 +1470,15 @@ overhead</li>
 <li>Efficient handling of thousands of concurrent connections</li>
 <li>Low CPU overhead per connection</li>
 </ul>
-<p>Memory usage can be tuned via the <code>buffersize</code> and
-<code>pool-*</code> options. Typical memory usage:</p>
+<p>Memory usage can be tuned via the <code>buffer_size</code> and
+<code>pool_*</code> options. Typical memory usage:</p>
 <pre><code>Total Memory = bufferSize × pool-max-free  (maximum pooled buffers)
              + bufferSize × active_connections  (in-flight data)</code></pre>
 <p>For high-performance deployments, consider: - Using larger buffer
 sizes (64 KB - 128 KB) for better throughput - Using smaller buffer
 sizes (2 KB - 8 KB) when memory is constrained - Tuning
-<code>pool-min-free</code> to match typical concurrent connection count
-- Setting <code>pool-trim-delay</code> lower (10-30 seconds) for
+<code>pool_min_free</code> to match typical concurrent connection count
+- Setting <code>pool_trim_delay</code> lower (10-30 seconds) for
 memory-constrained systems</p>
 <h3 id="operating-system-optimization">Operating system
 optimization</h3>
@@ -1642,7 +1492,7 @@ or high bandwidth).</p>
 <code>kern.maxfiles</code> and <code>kern.maxfilesperproc</code></p>
 <h4 id="max-network-buffer-size">Max network buffer size</h4>
 <p>Rinetd-uv sets both buffer sizes (send and receive, known as
-SO_SNDBUF and SO_RCVBUF) to twice the value of <code>buffersize</code>
+SO_SNDBUF and SO_RCVBUF) to twice the value of <code>buffer_size</code>
 configuration variable (2 x 64KB by default). You may try to increase
 this value if required but operating system limits and behavior may
 affect possibility to manipulate that.</p>

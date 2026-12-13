@@ -25,7 +25,6 @@ sudo make install
 
 ### Optional Dependencies
 
-- **peg/leg**: PEG parser generator (only needed if modifying `src/parse.peg`)
 - **roffit**: Man page to HTML converter (only needed for regenerating `index.html`)
 - **pandoc**: Universal document converter (for generating documentation from Markdown)
 
@@ -141,30 +140,15 @@ sudo make install
 This installs (assuming default prefix (`/usr/local`) is used):
 - `/usr/local/sbin/rinetd-uv` - Main executable
 - `/usr/local/share/man/man8/rinetd-uv.8` - Man page
-- `/usr/local/etc/rinetd-uv.conf` - Example configuration file (classic format)
+- `/usr/local/etc/rinetd-uv.yaml` - Example configuration file
 
-To use the YAML configuration format instead, copy `rinetd-uv.yaml` from the source tree:
-
-```bash
-sudo cp rinetd-uv.yaml /usr/local/etc/rinetd-uv.yaml
-```
-
-**Note:** rinetd-uv searches for its configuration file in this order: `.yaml`, `.yml`, `.conf`.
-If both `rinetd-uv.yaml` and `rinetd-uv.conf` exist in `sysconfdir`, the YAML file takes
-precedence and `rinetd-uv.conf` is ignored. Edit only the file you intend to use, or remove
-the other to avoid confusion.
+**Note:** rinetd-uv searches for its configuration file in this order: `.yaml`, `.yml`.
+Since 3.0 the original line-based format (`rinetd-uv.conf`) is no longer read; convert an
+existing file with `python3 tools/conf2yaml.py rinetd-uv.conf > rinetd-uv.yaml`.
 
 ## Development Build
 
 If you're modifying the source code, you may need additional steps:
-
-### Regenerating the Parser
-
-If you modify `src/parse.peg`, you must regenerate `src/parse.c`. It should happen automatically on `make` - but one can force regeneration manually as well:
-
-```bash
-leg -o src/parse.c src/parse.peg
-```
 
 ### Debug Build
 
@@ -244,24 +228,6 @@ sudo pacman -S libyaml
 
 # FreeBSD
 pkg install libyaml
-```
-
-### peg/leg Not Found
-
-**Error:**
-```
-leg: command not found
-```
-
-**Solution:**
-This is only needed if you're modifying `src/parse.peg`. Install the peg parser generator:
-
-```bash
-# Debian/Ubuntu
-sudo apt-get install peg
-
-# Arch Linux
-sudo pacman -S peg
 ```
 
 ## Uninstalling

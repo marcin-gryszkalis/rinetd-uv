@@ -226,6 +226,11 @@ Tests for very large data transfers (1GB, 8GB, 16GB).
 
 Tests for rinetd configuration directives and options.
 
+Most tests describe forwarding rules in the compact line form of rinetd before 3.0
+(`"0.0.0.0 8080 127.0.0.1 80 [timeout=5]"`, `"allow 10.0.0.0/8"`); `create_rinetd_conf()` and the `rinetd`
+fixture convert them to YAML with `tools/conf2yaml.py`, so the converter is exercised by the whole suite.
+A line it cannot convert fails the test.
+
 | Test | Description |
 |------|-------------|
 | `test_allow_rule` | Global `allow` access control |
@@ -234,19 +239,14 @@ Tests for rinetd configuration directives and options.
 | `test_deny_cidr` | Deny with a CIDR prefix |
 | `test_allow_cidr_not_matching` | Allow list without a matching prefix rejects the client |
 | `test_allow_all_ipv4` | Allow every IPv4 client (`0.0.0.0/0`) |
-| `test_legacy_dns_multi_ip_*` | `dns-multi-ip-expand on` rejected (YAML only), `off` accepted, `dns-multi-ip-proto` warns |
 | `test_logfile` | Log file creation and content |
 | `test_logcommon` | Apache common log format |
 | `test_pidfile` | PID file creation |
 | `test_buffersize` | Buffer size configuration |
 | `test_keepalive` | TCP keepalive option |
-| `test_include_basic` | Basic configuration file includes |
-| `test_include_wildcard` | Include with wildcard patterns (`*.conf`) |
-| `test_include_nested` | Nested includes (3 levels) |
-| `test_include_circular_detection` | Circular include detection |
-| `test_include_max_depth` | Maximum include depth limit (10 levels) |
-| `test_include_relative_path` | Relative path resolution |
-| `test_include_no_match_warning` | Warning when include pattern matches no files |
+| `test_include_*` | YAML `include`: single file, sorted wildcard plus main-file rules, path relative to the main file, access rules in included files, reload picks up new files, empty wildcard warns |
+| `test_include_rejected` | Missing named file, `global`/`include`/other keys in included files, file included twice or main file included |
+| `test_legacy_conf_file_rejected_with_hint` | A pre-3.0 `.conf` file is refused with a pointer to `tools/conf2yaml.py` |
 | `test_dns_refresh` | DNS refresh interval |
 | `test_source_address` | Source address binding (`src=`) |
 | `test_unix_socket_mode` | Unix socket permissions (`mode=`) |
@@ -334,23 +334,22 @@ Comprehensive tests for YAML configuration parsing, validation, and error handli
 
 ### test_acl.py - Access Control Tests
 
-Allow/deny matching on binary addresses and strict validation of access rules (legacy and YAML formats).
+Allow/deny matching on binary addresses and strict validation of access rules.
 
 | Test class | Description |
 |------------|-------------|
-| `TestLegacyPatterns` | CIDR allow/deny, IPv4-mapped patterns, invalid patterns and removed wildcards rejected with a CIDR hint |
-| `TestLegacyIPv6` | IPv4 clients of dual-stack `::` listeners matched as IPv4, IPv6 spellings, family separation (`ipv6` marker) |
+| `TestPatterns` | CIDR allow/deny, IPv4-mapped patterns, invalid patterns and removed wildcards rejected with a CIDR hint |
+| `TestIPv6` | IPv4 clients of dual-stack `::` listeners matched as IPv4, IPv6 spellings, family separation (`ipv6` marker) |
 | `TestYamlAccess` | Scalar/list `allow`/`deny`, global rules, invalid patterns and invalid YAML structure rejected with a line number |
 | `TestAclAnalysis` | Load-time analysis: scopes whose allow rules are all overridden are rejected, rules without effect warn |
 
 ### test_dns_refresh.py - DNS Refresh Tests
 
-Re-resolution of backend names (YAML and legacy) and reload/shutdown while a lookup is in flight. Uses `dns_shim.c`, an `LD_PRELOAD` wrapper around `getaddrinfo()` built by the test (needs a C compiler, Linux only), and backends on `127.0.0.2`-`127.0.0.5`.
+Re-resolution of backend names and reload/shutdown while a lookup is in flight. Uses `dns_shim.c`, an `LD_PRELOAD` wrapper around `getaddrinfo()` built by the test (needs a C compiler, Linux only), and backends on `127.0.0.2`-`127.0.0.5`.
 
 | Test class | Description |
 |------------|-------------|
 | `TestYamlRefresh` | Per-backend/per-rule interval, `0` disables, failure-triggered refresh, multi-IP backends added and removed |
-| `TestLegacyRefresh` | Legacy `[dns-refresh=N]` follows DNS changes |
 | `TestLookupInFlight` | SIGHUP / SIGTERM while a slow lookup is in flight (run with an ASan build to detect use-after-free) |
 | `TestYamlKeyOrder` | `global` before or after `rules` gives the same multi-IP expansion and refresh filter |
 | `TestYamlBackendProtocol` | Backends get the rule's protocol even when `connect` precedes `bind` |
@@ -421,7 +420,7 @@ test_suite/
 ├── servers.py            # Server implementations (Echo, Upload, Download, SHA256)
 ├── utils.py              # Helper functions, utilities, and 1:1 pair orchestration
 ├── test_transfer.py      # IPv6 and edge case tests
-├── test_config.py        # Configuration directive tests (legacy format)
+├── test_config.py        # Configuration directive tests, YAML include
 ├── test_yaml.py          # YAML configuration validation tests
 ├── test_acl.py           # Access control (allow/deny) tests
 ├── test_dns_refresh.py   # DNS refresh tests (uses dns_shim.c)

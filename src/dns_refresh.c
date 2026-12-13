@@ -491,7 +491,7 @@ static void start_rule(RuleInfo *rule)
 
 void dns_refresh_start_yaml(void)
 {
-    if (!usingYamlConfig || !yamlRules)
+    if (!yamlRules)
         return;
     for (int r = 0; r < yamlRulesCount; ++r)
         start_rule(&yamlRules[r]);
@@ -499,7 +499,7 @@ void dns_refresh_start_yaml(void)
 
 void dns_refresh_stop_yaml(void)
 {
-    if (!usingYamlConfig || !yamlRules)
+    if (!yamlRules)
         return;
     for (int r = 0; r < yamlRulesCount; ++r) {
         RuleInfo *rule = &yamlRules[r];

@@ -7,7 +7,7 @@ test's control. Backends are tiny TCP servers on 127.0.0.2-127.0.0.5 that answer
 every connection with their own address, which tells the test where rinetd sent
 it.
 
-- M5: YAML backends are re-resolved (per-backend, per-rule and global interval,
+- M5: backends are re-resolved (per-backend, per-rule and global interval,
   0 disables, failure-triggered refresh); multi-IP names add and remove
   implicit backends.
 - H6: a reload or shutdown while a refresh lookup is in flight must not touch
@@ -278,32 +278,18 @@ class TestYamlRefresh:
         assert {who(listen) for _ in range(6)} == {"127.0.0.2", "127.0.0.3"}
 
 
-class TestLegacyRefresh:
-
-    def test_legacy_rule_follows_dns(self, start, id_servers):
-        listen = get_free_port()
-        r = start(f"127.0.0.1 {listen} b.test {id_servers} [dns-refresh=1]\n", ["b.test 127.0.0.2"], suffix="conf")
-        assert wait_for_port(listen)
-        assert who(listen) == "127.0.0.2"
-        r.set_dns(["b.test 127.0.0.3"])
-        assert wait_until(lambda: who(listen) == "127.0.0.3"), r.output()
-
-
 # =============================================================================
 # H6: reload / shutdown while a refresh lookup is in flight
 # =============================================================================
 
-@pytest.mark.parametrize("fmt", ["conf", "yaml"])
 class TestLookupInFlight:
 
-    def _config(self, fmt, listen, port):
-        if fmt == "conf":
-            return f"127.0.0.1 {listen} b.test {port} [dns-refresh=1]\n"
+    def _config(self, listen, port):
         return yaml_rule(listen, port, backend_opts="        dns_refresh: 1\n")
 
-    def test_reload_during_lookup(self, start, id_servers, fmt):
+    def test_reload_during_lookup(self, start, id_servers):
         listen = get_free_port()
-        r = start(self._config(fmt, listen, id_servers), ["b.test 127.0.0.2"], suffix=fmt, delay=3)
+        r = start(self._config(listen, id_servers), ["b.test 127.0.0.2"], delay=3)
         assert wait_for_port(listen)
         time.sleep(1.6)                            # a refresh is now sleeping in the thread pool
         r.proc.send_signal(signal.SIGHUP)
@@ -312,9 +298,9 @@ class TestLookupInFlight:
         assert "result discarded" in r.output(), r.output()
         assert who(listen) == "127.0.0.2"
 
-    def test_shutdown_during_lookup(self, start, id_servers, fmt):
+    def test_shutdown_during_lookup(self, start, id_servers):
         listen = get_free_port()
-        r = start(self._config(fmt, listen, id_servers), ["b.test 127.0.0.2"], suffix=fmt, delay=3)
+        r = start(self._config(listen, id_servers), ["b.test 127.0.0.2"], delay=3)
         assert wait_for_port(listen)
         time.sleep(1.6)
         r.proc.send_signal(signal.SIGTERM)
