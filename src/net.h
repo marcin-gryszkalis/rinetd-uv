@@ -97,6 +97,8 @@ uint16_t getPort(struct addrinfo* ai);
 int compareAddrinfo(struct addrinfo *a, struct addrinfo *b);
 const char *format_addr_ip(struct addrinfo *ai, char *buf, size_t buflen);
 int isIpAddress(const char *str);
+/* Single definition of the dns_multi_ip_proto filter, used at load time and by DNS refresh */
+int dns_proto_accepts(DnsProtoFilter filter, int family);
 int shouldEnableDnsRefresh(ServerInfo *srv);
 int startAsyncDnsResolution(ServerInfo *srv);
 

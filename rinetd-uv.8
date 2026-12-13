@@ -859,23 +859,23 @@ T}@T{
 Default DNS refresh interval in seconds (0 = disabled)
 T}
 T{
-\f[CR]dns\-multi\-ip\-expand\f[R]
+(N/A)
 T}@T{
 \f[CR]dns_multi_ip_expand\f[R]
 T}@T{
-true (YAML) / false (.conf)
+true
 T}@T{
-Expand backends when DNS returns multiple IPs
+Expand backends when DNS returns multiple IPs (YAML only)
 T}
 T{
-\f[CR]dns\-multi\-ip\-proto\f[R]
+(N/A)
 T}@T{
 \f[CR]dns_multi_ip_proto\f[R]
 T}@T{
 ipv4
 T}@T{
 Protocol filter for DNS expansion: \f[CR]ipv4\f[R], \f[CR]ipv6\f[R], or
-\f[CR]any\f[R]
+\f[CR]any\f[R] (YAML only)
 T}
 T{
 \f[CR]connect\-timeout\f[R]
@@ -1031,28 +1031,21 @@ rules with backend hostnames.
 It can be overridden per\-rule (see \f[B]Per\-Rule Options > DNS
 Refresh\f[R]).
 .SS DNS Multi\-IP Automatic Load Balancing
-The \f[CR]dns\-multi\-ip\-expand\f[R] / \f[CR]dns_multi_ip_expand\f[R]
-option enables automatic backend creation when a DNS name resolves to
-multiple IP addresses.
-When enabled, rinetd creates separate backend entries for each IP
-address, allowing automatic load balancing without explicit
+The \f[CR]dns_multi_ip_expand\f[R] option enables automatic backend
+creation when a DNS name resolves to multiple IP addresses.
+When enabled (the default), rinetd creates separate backend entries for
+each IP address, allowing automatic load balancing without explicit
 configuration.
 .PP
-\f[B]Format\-specific defaults:\f[R] \- \f[B]YAML format:\f[R] Enabled
-by default (\f[CR]true\f[R]) \- modern opt\-out behavior \- \f[B]Legacy
-\&.conf format:\f[R] Disabled by default (\f[CR]false\f[R]) \- backward
-compatibility, opt\-in
-.PP
-\f[B]Legacy format:\f[R]
-.IP
-.EX
-dns\-multi\-ip\-expand on
-dns\-refresh 300
-
-0.0.0.0 8080/tcp web.example.com 80
-.EE
-.PP
-\f[B]YAML format:\f[R]
+\f[B]YAML format only.\f[R] Load balancing needs the multi\-backend
+rules of the YAML format; a legacy rule has a single destination and
+uses the first address a name resolves to.
+In a legacy file \f[CR]dns\-multi\-ip\-expand on\f[R] is a configuration
+error (\f[CR]off\f[R] is accepted) and \f[CR]dns\-multi\-ip\-proto\f[R]
+is ignored with a warning; versions before 3.0 accepted both silently
+without effect.
+To use multi\-IP load balancing, convert the file with
+\f[CR]tools/conf2yaml.py\f[R], which carries both settings over.
 .IP
 .EX
 global\f[B]:\f[R]
@@ -1068,23 +1061,34 @@ rules\f[B]:\f[R]
       algorithm\f[B]:\f[R] roundrobin
 .EE
 .PP
-\f[B]Protocol filtering\f[R] (\f[CR]dns\-multi\-ip\-proto\f[R] /
-\f[CR]dns_multi_ip_proto\f[R]) controls which IP address types are used
-for expansion: \- \f[B]\f[CB]ipv4\f[B]\f[R] (default): Only use IPv4
-addresses, skip IPv6 \- \f[B]\f[CB]ipv6\f[B]\f[R]: Only use IPv6
-addresses, skip IPv4 \- \f[B]\f[CB]any\f[B]\f[R]: Use all addresses
-(both IPv4 and IPv6)
+\f[B]Protocol filtering\f[R] (\f[CR]dns_multi_ip_proto\f[R]) controls
+which IP address types are used for expansion: \-
+\f[B]\f[CB]ipv4\f[B]\f[R] (default): Only use IPv4 addresses, skip IPv6
+\- \f[B]\f[CB]ipv6\f[B]\f[R]: Only use IPv6 addresses, skip IPv4 \-
+\f[B]\f[CB]any\f[B]\f[R]: Use all addresses (both IPv4 and IPv6)
 .PP
 This is useful when your network doesn\(cqt support IPv6 routing or you
 want to explicitly control the protocol used.
+.PP
+While \f[CR]dns_multi_ip_expand\f[R] is enabled, the filter applies to
+every backend host name, also when only one address passes it (that
+address is used) and on every DNS refresh.
+A host name without any address of the selected family is a
+configuration error, so with the default \f[CR]ipv4\f[R] an IPv6\-only
+name needs \f[CR]dns_multi_ip_proto: ipv6\f[R] or \f[CR]any\f[R].
+Literal IP addresses are never filtered.
+With \f[CR]dns_multi_ip_expand: false\f[R] the filter is not used and
+the first resolved address of either family is taken.
 .PP
 \f[B]Behavior:\f[R]
 .PP
 When a backend\(cqs DNS name resolves to multiple IPs: \- If
 \f[CR]dns_multi_ip_expand\f[R] is enabled: rinetd creates separate
 backends named \f[CR]hostname[0]\f[R], \f[CR]hostname[1]\f[R], etc.,
-each pointing to one IP address (filtered by protocol) \- If disabled:
-only the first resolved IP is used (legacy behavior)
+each pointing to one IP address (filtered by protocol) \- If enabled but
+only one address passes the filter: that address is used, as a single
+backend \- If disabled: only the first resolved IP (of either family) is
+used (legacy behavior)
 .PP
 \f[B]Dynamic updates (YAML):\f[R] When DNS refresh occurs and the
 resolved IPs change: \- IPs no longer in DNS are removed: their backend
@@ -1563,9 +1567,8 @@ pool\-trim\-delay 60000     # Trim delay in milliseconds (100\-300000, default: 
 # DNS refresh interval (default: 600 seconds = 10 minutes)
 dns\-refresh 600
 
-# DNS multi\-IP expansion (default: off for .conf files)
-# dns\-multi\-ip\-expand on
-# dns\-multi\-ip\-proto ipv4  # ipv4, ipv6, or any (default: ipv4)
+# DNS multi\-IP load balancing (dns\-multi\-ip\-expand) is available only in the
+# YAML format; convert this file with tools/conf2yaml.py to use it.
 
 # Listen backlog (1\-65535, default: 128)
 listen\-backlog 128

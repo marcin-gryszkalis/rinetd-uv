@@ -8,13 +8,6 @@
 
 #include "types.h"
 
-/* DNS multi-IP protocol filter */
-typedef enum {
-    DNS_PROTO_ANY = 0,
-    DNS_PROTO_IPV4 = 4,
-    DNS_PROTO_IPV6 = 6
-} DnsProtoFilter;
-
 /* Status file configuration (parsed from YAML) */
 typedef struct _yaml_status_config YamlStatusConfig;
 struct _yaml_status_config {

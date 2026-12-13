@@ -85,8 +85,6 @@ static uv_signal_t sighup_handle, sigint_handle, sigterm_handle, sigpipe_handle;
 char *pidFileName = NULL;
 int bufferSize = RINETD_DEFAULT_BUFFER_SIZE;
 int globalDnsRefreshPeriod = RINETD_DEFAULT_DNS_REFRESH_PERIOD;
-int globalDnsMultiIpExpand = 0;  /* Default: disabled (legacy .conf files) */
-int globalDnsMultiIpProto = 4;   /* Default: IPv4 only */
 int poolMinFree = RINETD_DEFAULT_POOL_MIN_FREE;
 int poolMaxFree = RINETD_DEFAULT_POOL_MAX_FREE;
 int poolTrimDelay = RINETD_DEFAULT_POOL_TRIM_DELAY;

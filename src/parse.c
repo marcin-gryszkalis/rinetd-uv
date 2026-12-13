@@ -464,7 +464,7 @@ YY_ACTION(void) yy_1_sol(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_sol\n"));
   {
-#line 449
+#line 446
    ++yy->currentLine; ;
   }
 #undef yythunkpos
@@ -478,7 +478,7 @@ YY_ACTION(void) yy_1_invalid_syntax(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_invalid_syntax\n"));
   {
-#line 423
+#line 420
   
     logError("invalid syntax at line %d: %s\n", yy->currentLine, yytext);
     PARSE_ERROR; /* FIXME */
@@ -495,7 +495,7 @@ YY_ACTION(void) yy_1_include_directive(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_include_directive\n"));
   {
-#line 418
+#line 415
   
     parseInclude(yytext, yy);
 ;
@@ -511,7 +511,7 @@ YY_ACTION(void) yy_1_statsloginterval(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statsloginterval\n"));
   {
-#line 409
+#line 406
   
     statsLogInterval = safe_atoi(yytext, yy->currentLine);
     if (statsLogInterval < 0 || statsLogInterval > 86400) {
@@ -531,7 +531,7 @@ YY_ACTION(void) yy_1_statusformat(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statusformat\n"));
   {
-#line 401
+#line 398
   
     if (strcmp(yytext, "json") == 0)
         statusConfig.format = STATUS_FORMAT_JSON;
@@ -550,7 +550,7 @@ YY_ACTION(void) yy_1_statusinterval(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statusinterval\n"));
   {
-#line 392
+#line 389
   
     statusConfig.interval = safe_atoi(yytext, yy->currentLine);
     if (statusConfig.interval < 1 || statusConfig.interval > 86400) {
@@ -570,7 +570,7 @@ YY_ACTION(void) yy_1_statusfile(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_statusfile\n"));
   {
-#line 383
+#line 380
   
     free(statusConfig.file);
     statusConfig.file = stripQuotes(yytext);
@@ -590,7 +590,7 @@ YY_ACTION(void) yy_1_max_udp_connections(yycontext *yy, char *yytext, int yyleng
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_max_udp_connections\n"));
   {
-#line 374
+#line 371
   
     maxUdpConnections = safe_atoi(yytext, yy->currentLine);
     if (maxUdpConnections < 1 || maxUdpConnections > 1000000) {
@@ -610,7 +610,7 @@ YY_ACTION(void) yy_1_listen_backlog(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_listen_backlog\n"));
   {
-#line 365
+#line 362
   
     listenBacklog = safe_atoi(yytext, yy->currentLine);
     if (listenBacklog < 1 || listenBacklog > 65535) {
@@ -630,7 +630,7 @@ YY_ACTION(void) yy_1_pool_trim_delay(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pool_trim_delay\n"));
   {
-#line 356
+#line 353
   
     poolTrimDelay = safe_atoi(yytext, yy->currentLine);
     if (poolTrimDelay < 100 || poolTrimDelay > 300000) {
@@ -650,7 +650,7 @@ YY_ACTION(void) yy_1_pool_max_free(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pool_max_free\n"));
   {
-#line 347
+#line 344
   
     poolMaxFree = safe_atoi(yytext, yy->currentLine);
     if (poolMaxFree < 1 || poolMaxFree > 100000) {
@@ -670,7 +670,7 @@ YY_ACTION(void) yy_1_pool_min_free(yycontext *yy, char *yytext, int yyleng)
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_pool_min_free\n"));
   {
-#line 338
+#line 335
   
     poolMinFree = safe_atoi(yytext, yy->currentLine);
     if (poolMinFree < 0 || poolMinFree > 10000) {
@@ -690,7 +690,7 @@ YY_ACTION(void) yy_1_connect_timeout_global(yycontext *yy, char *yytext, int yyl
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_connect_timeout_global\n"));
   {
-#line 329
+#line 326
   
     globalConnectTimeout = safe_atoi(yytext, yy->currentLine);
     if (globalConnectTimeout < 0 || globalConnectTimeout > 86400) {
@@ -710,18 +710,13 @@ YY_ACTION(void) yy_1_dns_multi_ip_proto_global(yycontext *yy, char *yytext, int 
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_dns_multi_ip_proto_global\n"));
   {
-#line 313
+#line 315
   
-    if (strcasecmp(yytext, "ipv4") == 0) {
-        globalDnsMultiIpProto = 4;
-    } else if (strcasecmp(yytext, "ipv6") == 0) {
-        globalDnsMultiIpProto = 6;
-    } else if (strcasecmp(yytext, "any") == 0) {
-        globalDnsMultiIpProto = 0;
-    } else {
+    if (strcasecmp(yytext, "ipv4") != 0 && strcasecmp(yytext, "ipv6") != 0 && strcasecmp(yytext, "any") != 0) {
         logError("invalid dns-multi-ip-proto value at line %d (must be 'ipv4', 'ipv6', or 'any')\n", yy->currentLine);
         PARSE_ERROR;
     }
+    logWarning("dns-multi-ip-proto at line %d has no effect: multi-IP load balancing is supported only in the YAML configuration format\n", yy->currentLine);
 ;
   }
 #undef yythunkpos
@@ -735,13 +730,12 @@ YY_ACTION(void) yy_1_dns_multi_ip_expand_global(yycontext *yy, char *yytext, int
 #define yythunkpos yy->__thunkpos
   yyprintf((stderr, "do yy_1_dns_multi_ip_expand_global\n"));
   {
-#line 301
+#line 304
   
     if (strcmp(yytext, "on") == 0) {
-        globalDnsMultiIpExpand = 1;
-    } else if (strcmp(yytext, "off") == 0) {
-        globalDnsMultiIpExpand = 0;
-    } else {
+        logError("dns-multi-ip-expand on at line %d: multi-IP load balancing is supported only in the YAML configuration format (convert with tools/conf2yaml.py)\n", yy->currentLine);
+        PARSE_ERROR;
+    } else if (strcmp(yytext, "off") != 0) {
         logError("invalid dns-multi-ip-expand value at line %d (must be 'on' or 'off')\n", yy->currentLine);
         PARSE_ERROR;
     }
@@ -2547,7 +2541,7 @@ YY_PARSE(yycontext *) YYRELEASE(yycontext *yyctx)
 }
 
 #endif
-#line 453 "parse.peg"
+#line 450 "parse.peg"
 
 
 /* Utility functions for include directive support */

@@ -74,6 +74,13 @@ typedef struct _server_info ServerInfo;
 typedef struct _rule_info RuleInfo;
 typedef struct _backend_info BackendInfo;
 typedef struct _affinity_table AffinityTable;
+/* Address families a multi-IP DNS name is expanded to (dns_multi_ip_proto) */
+typedef enum {
+    DNS_PROTO_ANY = 0,
+    DNS_PROTO_IPV4 = 4,
+    DNS_PROTO_IPV6 = 6
+} DnsProtoFilter;
+
 typedef struct _dns_query DnsQuery;     /* dns_refresh.c */
 typedef struct _dns_target DnsTarget;   /* dns_refresh.c */
 
@@ -127,6 +134,7 @@ struct _backend_info {
     char *dns_parent_name;              /* Original hostname (NULL for explicit backends) */
     int is_implicit;                    /* 1 if auto-created from DNS multi-IP, 0 if explicit */
     int dns_ip_index;                   /* Index within DNS result set (0, 1, 2...) */
+    DnsProtoFilter dns_proto;           /* Family filter the name was expanded with; refresh reuses it */
 };
 
 /* Rule information for YAML config (replaces ServerInfo for LB rules) */

@@ -320,3 +320,129 @@ class TestLookupInFlight:
         r.proc.send_signal(signal.SIGTERM)
         assert r.proc.wait(timeout=15) == 0, r.output()
         assert "graceful shutdown complete" in r.output()
+
+
+# =============================================================================
+# YAML key order must not matter (backends are resolved after parsing)
+# =============================================================================
+
+def _rule_block(listen, target, udp=False, connect_first=False, extra=""):
+    bind = f'    bind: "127.0.0.1:{listen}/{"udp" if udp else "tcp"}"\n'
+    connect = f'    connect: "{target}"\n'
+    body = (connect + bind) if connect_first else (bind + connect)
+    return f"rules:\n  - name: dns\n{body}{extra}"
+
+
+def _global_block(settings):
+    return ("global:\n  status:\n    enabled: true\n    file: @STATUS@\n    interval: 1\n    format: json\n"
+            + "".join(f"  {k}: {v}\n" for k, v in settings.items()))
+
+
+@pytest.mark.parametrize("global_last", [False, True], ids=["global-first", "global-last"])
+class TestYamlKeyOrder:
+
+    def _config(self, global_last, settings, rules):
+        g = _global_block(settings)
+        return rules + g if global_last else g + rules
+
+    def test_multi_ip_expand_false_respected(self, start, global_last):
+        listen = get_free_port()
+        r = start(self._config(global_last, {"dns_multi_ip_expand": "false"}, _rule_block(listen, "m.test:80")),
+                  ["m.test 127.0.0.2 127.0.0.3"])
+        assert wait_for_port(listen)
+        assert wait_until(lambda: r.backends() is not None)
+        assert len(r.backends()) == 1, r.backends()
+
+    def test_multi_ip_proto_used_at_load_and_refresh(self, start, global_last):
+        """The family filter that built the backends is the one later refreshes apply."""
+        listen = get_free_port()
+        rules = _rule_block(listen, "m.test:80", extra="    dns_refresh: 1\n")
+        r = start(self._config(global_last, {"dns_multi_ip_proto": "ipv6"}, rules),
+                  ["m.test 127.0.0.2 2001:db8::2 2001:db8::3"])
+        assert wait_for_port(listen)
+
+        def hosts():
+            b = r.backends()
+            return b and sorted(x["host"] for x in b if not x["dns_removed"])
+
+        assert wait_until(lambda: hosts() == ["2001:db8::2", "2001:db8::3"]), (r.backends(), r.output())
+        time.sleep(2.5)                                   # a couple of refreshes later
+        assert hosts() == ["2001:db8::2", "2001:db8::3"], r.backends()
+        assert "no usable address" not in r.output()
+
+
+class TestYamlBackendProtocol:
+
+    def test_udp_backend_resolved_as_udp_with_connect_before_bind(self, rinetd_path, tmp_path):
+        """Backends take the rule's protocol even when 'connect' precedes 'bind'.
+
+        'syslog' is a UDP-only service name: resolving it as TCP fails at start-up."""
+        if not socket.getservbyname("syslog", "udp"):
+            pytest.skip("no syslog/udp service entry")
+        try:
+            socket.getservbyname("syslog", "tcp")
+            pytest.skip("syslog is also defined for TCP here")
+        except OSError:
+            pass
+        cfg = tmp_path / "udp.yaml"
+        cfg.write_text(_rule_block(get_free_port(), "127.0.0.1:syslog", udp=True, connect_first=True))
+        proc = subprocess.Popen([rinetd_path, "-f", "-c", str(cfg)], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        try:
+            out, _ = proc.communicate(timeout=2)
+            pytest.fail(f"configuration rejected:\n{out}")
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.communicate()
+
+
+# =============================================================================
+# Address-family filter for single-address names (SAST-2026-12 I9)
+# =============================================================================
+
+class TestFamilyFilter:
+    """dns_multi_ip_proto (default ipv4) selects the address of every backend host name
+    while multi-IP handling is on, also when only one address passes it."""
+
+    def _hosts(self, r):
+        b = r.backends()
+        return b and [x["host"] for x in b if not x["dns_removed"]]
+
+    def test_single_matching_address_used(self, start, id_servers):
+        listen = get_free_port()
+        r = start(yaml_rule(listen, id_servers, name="s.test"), ["s.test 2001:db8::5 127.0.0.2"])
+        assert wait_for_port(listen)
+        assert wait_until(lambda: self._hosts(r) == ["127.0.0.2"]), r.backends()
+        assert who(listen) == "127.0.0.2"
+
+    def test_name_without_selected_family_rejected(self, rinetd_path, dns_shim, tmp_path):
+        r = Rinetd(rinetd_path, dns_shim, tmp_path, yaml_rule(get_free_port(), 80, name="s.test"), ["s.test 2001:db8::5"])
+        try:
+            assert r.proc.wait(timeout=5) != 0
+            assert "s.test has no IPv4 address" in r.output(), r.output()
+        finally:
+            r.stop()
+
+    def test_literal_address_not_filtered(self, start):
+        listen = get_free_port()
+        r = start(yaml_rule(listen, 80, name="[2001:db8::7]"), [])
+        assert wait_for_port(listen)
+        assert wait_until(lambda: self._hosts(r) == ["2001:db8::7"]), (r.backends(), r.output())
+
+    def test_expansion_off_uses_first_address(self, start):
+        listen = get_free_port()
+        r = start(yaml_rule(listen, 80, name="s.test", global_opts="  dns_multi_ip_expand: false\n"),
+                  ["s.test 2001:db8::5 127.0.0.2"])
+        assert wait_for_port(listen)
+        assert wait_until(lambda: self._hosts(r) == ["2001:db8::5"]), r.backends()
+
+    def test_refresh_keeps_filter(self, start, id_servers):
+        listen = get_free_port()
+        r = start(yaml_rule(listen, id_servers, name="s.test", backend_opts="        dns_refresh: 1\n"),
+                  ["s.test 127.0.0.2"])
+        assert wait_for_port(listen)
+        r.set_dns(["s.test 2001:db8::9 127.0.0.3"])           # IPv6 first: must be skipped
+        assert wait_until(lambda: who(listen) == "127.0.0.3"), r.output()
+        r.set_dns(["s.test 2001:db8::9"])                     # no IPv4 left: keep the current address
+        assert wait_until(lambda: "returned no usable address, keeping" in r.output()), r.output()
+        assert who(listen) == "127.0.0.3"

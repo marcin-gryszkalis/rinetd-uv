@@ -234,6 +234,7 @@ Tests for rinetd configuration directives and options.
 | `test_deny_cidr` | Deny with a CIDR prefix |
 | `test_allow_cidr_not_matching` | Allow list without a matching prefix rejects the client |
 | `test_allow_all_ipv4` | Allow every IPv4 client (`0.0.0.0/0`) |
+| `test_legacy_dns_multi_ip_*` | `dns-multi-ip-expand on` rejected (YAML only), `off` accepted, `dns-multi-ip-proto` warns |
 | `test_logfile` | Log file creation and content |
 | `test_logcommon` | Apache common log format |
 | `test_pidfile` | PID file creation |
@@ -351,6 +352,9 @@ Re-resolution of backend names (YAML and legacy) and reload/shutdown while a loo
 | `TestYamlRefresh` | Per-backend/per-rule interval, `0` disables, failure-triggered refresh, multi-IP backends added and removed |
 | `TestLegacyRefresh` | Legacy `[dns-refresh=N]` follows DNS changes |
 | `TestLookupInFlight` | SIGHUP / SIGTERM while a slow lookup is in flight (run with an ASan build to detect use-after-free) |
+| `TestYamlKeyOrder` | `global` before or after `rules` gives the same multi-IP expansion and refresh filter |
+| `TestYamlBackendProtocol` | Backends get the rule's protocol even when `connect` precedes `bind` |
+| `TestFamilyFilter` | `dns_multi_ip_proto` picks the address of single-address names (load and refresh); no match is an error; literals unfiltered |
 
 ### test_lb.py - Load Balancing Feature Tests
 

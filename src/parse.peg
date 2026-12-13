@@ -297,13 +297,15 @@ dns-refresh-global  =  "dns-refresh" - < number >
     }
 }
 
+# Multi-IP expansion needs the load-balancing rules that only the YAML loader
+# builds; a legacy rule has a single destination. "on" used to be accepted and
+# silently ignored, so refuse it instead of pretending to balance.
 dns-multi-ip-expand-global  =  "dns-multi-ip-expand" - < keepalive_value >
 {
     if (strcmp(yytext, "on") == 0) {
-        globalDnsMultiIpExpand = 1;
-    } else if (strcmp(yytext, "off") == 0) {
-        globalDnsMultiIpExpand = 0;
-    } else {
+        logError("dns-multi-ip-expand on at line %d: multi-IP load balancing is supported only in the YAML configuration format (convert with tools/conf2yaml.py)\n", yy->currentLine);
+        PARSE_ERROR;
+    } else if (strcmp(yytext, "off") != 0) {
         logError("invalid dns-multi-ip-expand value at line %d (must be 'on' or 'off')\n", yy->currentLine);
         PARSE_ERROR;
     }
@@ -311,16 +313,11 @@ dns-multi-ip-expand-global  =  "dns-multi-ip-expand" - < keepalive_value >
 
 dns-multi-ip-proto-global  =  "dns-multi-ip-proto" - < proto_filter_value >
 {
-    if (strcasecmp(yytext, "ipv4") == 0) {
-        globalDnsMultiIpProto = 4;
-    } else if (strcasecmp(yytext, "ipv6") == 0) {
-        globalDnsMultiIpProto = 6;
-    } else if (strcasecmp(yytext, "any") == 0) {
-        globalDnsMultiIpProto = 0;
-    } else {
+    if (strcasecmp(yytext, "ipv4") != 0 && strcasecmp(yytext, "ipv6") != 0 && strcasecmp(yytext, "any") != 0) {
         logError("invalid dns-multi-ip-proto value at line %d (must be 'ipv4', 'ipv6', or 'any')\n", yy->currentLine);
         PARSE_ERROR;
     }
+    logWarning("dns-multi-ip-proto at line %d has no effect: multi-IP load balancing is supported only in the YAML configuration format\n", yy->currentLine);
 }
 
 proto_filter_value  =  [iI][pP][vV] '4' | [iI][pP][vV] '6' | [aA][nN][yY]

@@ -137,19 +137,20 @@ static int parse_bool(const char *s, int default_val)
     return default_val;
 }
 
-/* Helper: parse DNS protocol filter (case-insensitive) */
-static DnsProtoFilter parse_dns_proto_filter(const char *s, DnsProtoFilter default_val)
+/* Helper: parse DNS protocol filter (case-insensitive); -1 if invalid */
+static int parse_dns_proto_filter(const char *s, DnsProtoFilter *out)
 {
     if (!s)
-        return default_val;
+        return -1;
     if (strcasecmp(s, "ipv4") == 0)
-        return DNS_PROTO_IPV4;
-    if (strcasecmp(s, "ipv6") == 0)
-        return DNS_PROTO_IPV6;
-    if (strcasecmp(s, "any") == 0)
-        return DNS_PROTO_ANY;
-    logWarning("Invalid dns_multi_ip_proto value '%s', using default\n", s);
-    return default_val;
+        *out = DNS_PROTO_IPV4;
+    else if (strcasecmp(s, "ipv6") == 0)
+        *out = DNS_PROTO_IPV6;
+    else if (strcasecmp(s, "any") == 0)
+        *out = DNS_PROTO_ANY;
+    else
+        return -1;
+    return 0;
 }
 
 /* Parse address string: "host:port/proto" or "unix:path"
@@ -400,7 +401,7 @@ static int add_backend_from_dest(ParserContext *ctx, const char *dest_str)
  * Returns: 1 if expansion occurred, 0 if single IP or disabled, -1 on error */
 static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend,
                                     struct addrinfo *ai_list, const char *hostname,
-                                    int dns_multi_ip_expand, int dns_multi_ip_proto)
+                                    int dns_multi_ip_expand, DnsProtoFilter dns_multi_ip_proto)
 {
     if (!dns_multi_ip_expand)
         return 0;  /* Feature disabled */
@@ -410,13 +411,8 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
     int total_ips = 0;
     for (struct addrinfo *ai = ai_list; ai; ai = ai->ai_next) {
         total_ips++;
-        /* Filter by protocol */
-        if (dns_multi_ip_proto == 4 && ai->ai_family != AF_INET)
-            continue;  /* IPv4 filter: skip non-IPv4 */
-        if (dns_multi_ip_proto == 6 && ai->ai_family != AF_INET6)
-            continue;  /* IPv6 filter: skip non-IPv6 */
-        /* dns_multi_ip_proto == 0 (any): accept all */
-        ip_count++;
+        if (dns_proto_accepts(dns_multi_ip_proto, ai->ai_family))
+            ip_count++;
     }
 
     if (ip_count <= 1)
@@ -424,8 +420,8 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
 
     /* Log expansion */
     if (total_ips != ip_count) {
-        const char *filter = (dns_multi_ip_proto == 4) ? "IPv4" :
-                            (dns_multi_ip_proto == 6) ? "IPv6" : "any";
+        const char *filter = (dns_multi_ip_proto == DNS_PROTO_IPV4) ? "IPv4" :
+                            (dns_multi_ip_proto == DNS_PROTO_IPV6) ? "IPv6" : "any";
         logInfo("DNS for %s resolved to %d IPs (%d after %s filter), expanding to separate backends\n",
                 hostname, total_ips, ip_count, filter);
     } else {
@@ -437,10 +433,7 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
     struct addrinfo *cur = ai_list;
     int backend_idx = 0;
     for (; cur; cur = cur->ai_next) {
-        /* Apply protocol filter */
-        if (dns_multi_ip_proto == 4 && cur->ai_family != AF_INET)
-            continue;
-        if (dns_multi_ip_proto == 6 && cur->ai_family != AF_INET6)
+        if (!dns_proto_accepts(dns_multi_ip_proto, cur->ai_family))
             continue;
 
         BackendInfo new_backend = *template_backend;  /* Copy template */
@@ -463,6 +456,7 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
         new_backend.dns_parent_name = safe_strdup(hostname, 255);
         new_backend.is_implicit = 1;
         new_backend.dns_ip_index = backend_idx;
+        new_backend.dns_proto = dns_multi_ip_proto;
 
         /* Duplicate hostname/port (don't use template pointers - they'll be freed) */
         new_backend.host = safe_strdup(hostname, 255);
@@ -528,7 +522,35 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
     return 1;  /* Expansion occurred */
 }
 
-/* Add a backend to current rule */
+/* Appends *backend to the rule's array, taking over its contents. On failure
+   the caller still owns them. */
+static int append_backend(RuleInfo *rule, BackendInfo const *backend)
+{
+    if (rule->backend_count >= rule->backend_capacity) {
+        int new_cap = rule->backend_capacity ? rule->backend_capacity * 2 : 4;
+        if (new_cap > LB_MAX_BACKENDS_PER_RULE)
+            new_cap = LB_MAX_BACKENDS_PER_RULE;
+        if (rule->backend_count >= new_cap) {
+            logError("Too many backends for rule %s (max %d)\n",
+                     rule->name ? rule->name : "unnamed", LB_MAX_BACKENDS_PER_RULE);
+            return -1;
+        }
+        BackendInfo *new_backends = realloc(rule->backends, (size_t)new_cap * sizeof(BackendInfo));
+        if (!new_backends) {
+            logError("out of memory adding backend to rule %s\n", rule->name ? rule->name : "unnamed");
+            return -1;
+        }
+        rule->backends = new_backends;
+        rule->backend_capacity = new_cap;
+    }
+    rule->backends[rule->backend_count++] = *backend;
+    return 0;
+}
+
+/* Records the current backend in its rule. Host names are resolved only after
+   the whole document is parsed (resolve_rule_backends()): YAML mappings have
+   no order, so global dns_multi_ip_* settings and the rule's bind protocol may
+   appear after the backend that depends on them. */
 static int add_backend_to_rule(ParserContext *ctx)
 {
     if (!ctx->current_rule || !ctx->current_backend)
@@ -536,13 +558,13 @@ static int add_backend_to_rule(ParserContext *ctx)
 
     RuleInfo *rule = ctx->current_rule;
     BackendInfo *backend = ctx->current_backend;
+    ctx->current_backend = NULL;
 
     /* Validate backend has either host or unixPath */
     if (!backend->host && !backend->unixPath) {
         logError("Backend must have a 'dest' field with address\n");
         lb_backend_cleanup(backend);
         free(backend);
-        ctx->current_backend = NULL;
         return -1;
     }
 
@@ -551,86 +573,147 @@ static int add_backend_to_rule(ParserContext *ctx)
         backend->weight = LB_DEFAULT_WEIGHT;
     backend->effective_weight = backend->weight;
 
-    /* Resolve backend address if not Unix socket */
-    if (backend->host && !backend->unixPath) {
-        int protocol = rule->listeners && rule->listener_count > 0 ?
-            (rule->listeners[0]->handle_type == UV_UDP ? IPPROTO_UDP : IPPROTO_TCP) : IPPROTO_TCP;
-        backend->protocol = protocol;
-
-        struct addrinfo *ai = NULL;
-        int ret = getAddrInfoWithProto(backend->host, backend->port, protocol, &ai);
-        if (ret != 0) {
-            lb_backend_cleanup(backend);
-            free(backend);
-            ctx->current_backend = NULL;
-            return -1;
-        }
-
-        /* Try multi-IP expansion */
-        int expanded = expand_backend_multi_ip(rule, backend, ai, backend->host,
-                                                ctx->config->dns_multi_ip_expand,
-                                                ctx->config->dns_multi_ip_proto);
-
-        if (expanded == 1) {
-            /* Expansion occurred - backends already added, free template and addrinfo */
-            lb_backend_cleanup(backend);
-            free(backend);
-            ctx->current_backend = NULL;
-            freeaddrinfo(ai);
-            return 0;  /* Success */
-        }
-
-        /* No expansion - use first IP as normal (backward compatible) */
-        backend->addrInfo = ai;
-        backend->is_implicit = 0;  /* Explicit backend */
-        backend->dns_parent_name = NULL;
-
-        /* Save for DNS refresh */
-        backend->host_saved = backend->host ? strdup(backend->host) : NULL;
-        backend->port_saved = backend->port ? strdup(backend->port) : NULL;
-        if ((backend->host && !backend->host_saved) || (backend->port && !backend->port_saved)) {
-            logError("out of memory saving backend host/port\n");
-            uv_freeaddrinfo(ai);
-            return -1;
-        }
+    if (append_backend(rule, backend) != 0) {
+        lb_backend_cleanup(backend);
+        free(backend);
+        return -1;
     }
-
-    /* Add to rule's backends array */
-    if (rule->backend_count >= rule->backend_capacity) {
-        int new_cap = rule->backend_capacity ? rule->backend_capacity * 2 : 4;
-        if (new_cap > LB_MAX_BACKENDS_PER_RULE)
-            new_cap = LB_MAX_BACKENDS_PER_RULE;
-        if (rule->backend_count >= new_cap) {
-            logError("Too many backends for rule %s (max %d)\n",
-                     rule->name ? rule->name : "unnamed", LB_MAX_BACKENDS_PER_RULE);
-            lb_backend_cleanup(backend);
-            free(backend);
-            ctx->current_backend = NULL;
-            return -1;
-        }
-        BackendInfo *new_backends = realloc(rule->backends, new_cap * sizeof(BackendInfo));
-        if (!new_backends) {
-            lb_backend_cleanup(backend);
-            free(backend);
-            ctx->current_backend = NULL;
-            return -1;
-        }
-        rule->backends = new_backends;
-        rule->backend_capacity = new_cap;
-    }
-
-    /* Copy backend into array */
-    rule->backends[rule->backend_count] = *backend;
-    rule->backend_count++;
-
-    /* Free the temporary struct (but not its contents - they're now in the array) */
+    /* The array owns the contents now */
     free(backend);
-    ctx->current_backend = NULL;
+    return 0;
+}
+
+/* Resolves the rule's backend host names with the final configuration and
+   expands multi-IP names. Runs after parsing, before complete_rule(). */
+static int resolve_rule_backends(YamlConfig const *config, RuleInfo *rule)
+{
+    BackendInfo *pending = rule->backends;
+    int count = rule->backend_count;
+    int error = 0;
+
+    rule->backends = NULL;
+    rule->backend_count = 0;
+    rule->backend_capacity = 0;
+
+    /* Backends inherit the protocol of the rule's (first) listener */
+    int protocol = rule->listener_count > 0 && rule->listeners[0]->handle_type == UV_UDP ? IPPROTO_UDP : IPPROTO_TCP;
+
+    for (int i = 0; i < count; i++) {
+        BackendInfo *backend = &pending[i];
+        if (error) {
+            lb_backend_cleanup(backend);
+            continue;
+        }
+        if (backend->host && !backend->unixPath) {
+            backend->protocol = protocol;
+            /* dns_multi_ip_proto selects the address family of every host name while
+               multi-IP handling is on, also when only one address remains, and DNS
+               refresh keeps using the same filter. Literal addresses are never filtered. */
+            DnsProtoFilter filter = config->dns_multi_ip_expand && !isIpAddress(backend->host)
+                ? config->dns_multi_ip_proto : DNS_PROTO_ANY;
+            backend->dns_proto = filter;
+            struct addrinfo *ai = NULL;
+            if (getAddrInfoWithProto(backend->host, backend->port, protocol, &ai) != 0) {
+                lb_backend_cleanup(backend);
+                error = 1;
+                continue;
+            }
+            if (expand_backend_multi_ip(rule, backend, ai, backend->host,
+                                        config->dns_multi_ip_expand, config->dns_multi_ip_proto) == 1) {
+                /* Implicit backends were appended; the template is no longer needed */
+                lb_backend_cleanup(backend);
+                freeaddrinfo(ai);
+                continue;
+            }
+            /* Connecting to a family the filter excludes (e.g. IPv6 on a network
+               without IPv6 routing) is what the filter exists to prevent. */
+            struct addrinfo *chosen = NULL;
+            for (struct addrinfo *cur = ai; cur && !chosen; cur = cur->ai_next)
+                if (dns_proto_accepts(filter, cur->ai_family))
+                    chosen = cur;
+            if (!chosen) {
+                logError("rule '%s': %s has no %s address (dns_multi_ip_proto); use 'ipv6' or 'any' if intended\n",
+                         rule->name ? rule->name : "unnamed", backend->host,
+                         filter == DNS_PROTO_IPV6 ? "IPv6" : "IPv4");
+                freeaddrinfo(ai);
+                lb_backend_cleanup(backend);
+                error = 1;
+                continue;
+            }
+            backend->addrInfo = lb_dup_addrinfo(chosen);
+            backend->addrInfo_is_dup = 1;
+            freeaddrinfo(ai);
+            if (!backend->addrInfo) {
+                logError("out of memory resolving backend %s\n", backend->host);
+                lb_backend_cleanup(backend);
+                error = 1;
+                continue;
+            }
+            backend->is_implicit = 0;
+            backend->dns_parent_name = NULL;
+            backend->host_saved = strdup(backend->host);
+            backend->port_saved = backend->port ? strdup(backend->port) : NULL;
+            if (!backend->host_saved || (backend->port && !backend->port_saved)) {
+                logError("out of memory saving backend host/port\n");
+                lb_backend_cleanup(backend);
+                error = 1;
+                continue;
+            }
+        }
+        if (append_backend(rule, backend) != 0) {
+            lb_backend_cleanup(backend);
+            error = 1;
+        }
+    }
+    free(pending);
+
+    if (!error && rule->backend_count == 0) {
+        logError("Rule '%s' has no usable backends\n", rule->name ? rule->name : "unnamed");
+        error = 1;
+    }
+    return error ? -1 : 0;
+}
+
+/* Steps that depend on the resolved (and possibly expanded) backend list.
+   Runs after resolve_rule_backends(). */
+static int complete_rule(RuleInfo *rule)
+{
+    /* Auto-generate backend names if not specified */
+    for (int i = 0; i < rule->backend_count; i++) {
+        if (!rule->backends[i].name) {
+            char auto_name[256];
+            snprintf(auto_name, sizeof(auto_name), "%s-backend-%d", rule->name, i + 1);
+            rule->backends[i].name = strdup(auto_name);
+            if (!rule->backends[i].name) {
+                logError("out of memory generating backend name\n");
+                return -1;
+            }
+        }
+    }
+
+    /* Set default algorithm if multiple backends and none specified */
+    if (rule->backend_count > 1 && rule->algorithm == LB_NONE)
+        rule->algorithm = LB_ROUND_ROBIN;
+
+    /* Create affinity table if needed */
+    if (rule->affinity_ttl > 0) {
+        rule->affinity_table = affinity_table_create(rule->affinity_max_entries, rule->affinity_ttl);
+    }
+
+    /* Update stats (total_weight, healthy_count) */
+    lb_rule_update_stats(rule);
+
+    /* Warn if LB options on single backend */
+    if (rule->backend_count == 1 && rule->algorithm != LB_NONE) {
+        logWarning("Rule '%s' has load_balancing options but only one backend - options ignored\n",
+                   rule->name ? rule->name : "unnamed");
+        rule->algorithm = LB_NONE;
+    }
 
     return 0;
 }
 
-/* Finalize current rule */
+/* Finalize current rule (end of its YAML mapping): checks that need no DNS */
 static int finalize_rule(ParserContext *ctx)
 {
     if (!ctx->current_rule)
@@ -684,19 +767,6 @@ static int finalize_rule(ParserContext *ctx)
         }
     }
 
-    /* Auto-generate backend names if not specified */
-    for (int i = 0; i < rule->backend_count; i++) {
-        if (!rule->backends[i].name) {
-            char auto_name[256];
-            snprintf(auto_name, sizeof(auto_name), "%s-backend-%d", rule->name, i + 1);
-            rule->backends[i].name = strdup(auto_name);
-            if (!rule->backends[i].name) {
-                logError("out of memory generating backend name\n");
-                return -1;
-            }
-        }
-    }
-
     /* Re-propagate rule settings to listeners (handles YAML key ordering) */
     for (int i = 0; i < rule->listener_count; i++) {
         ServerInfo *srv = rule->listeners[i];
@@ -705,25 +775,6 @@ static int finalize_rule(ParserContext *ctx)
         srv->serverTimeout = rule->timeout > 0 ? rule->timeout : RINETD_DEFAULT_UDP_TIMEOUT;
         srv->dns_refresh_period = rule->dns_refresh_period;
         srv->socketMode = rule->socketMode;
-    }
-
-    /* Set default algorithm if multiple backends and none specified */
-    if (rule->backend_count > 1 && rule->algorithm == LB_NONE)
-        rule->algorithm = LB_ROUND_ROBIN;
-
-    /* Create affinity table if needed */
-    if (rule->affinity_ttl > 0) {
-        rule->affinity_table = affinity_table_create(rule->affinity_max_entries, rule->affinity_ttl);
-    }
-
-    /* Update stats (total_weight, healthy_count) */
-    lb_rule_update_stats(rule);
-
-    /* Warn if LB options on single backend */
-    if (rule->backend_count == 1 && rule->algorithm != LB_NONE) {
-        logWarning("Rule '%s' has load_balancing options but only one backend - options ignored\n",
-                   rule->name ? rule->name : "unnamed");
-        rule->algorithm = LB_NONE;
     }
 
     /* Set toHost and toAddrInfo on listeners for legacy compatibility */
@@ -942,7 +993,9 @@ static void process_scalar(ParserContext *ctx, const char *value)
             } else if (strcmp(ctx->current_key, "dns_multi_ip_expand") == 0) {
                 ctx->config->dns_multi_ip_expand = parse_bool(value, 1);
             } else if (strcmp(ctx->current_key, "dns_multi_ip_proto") == 0) {
-                ctx->config->dns_multi_ip_proto = parse_dns_proto_filter(value, DNS_PROTO_IPV4);
+                /* A typo here would silently change which addresses receive traffic */
+                if (parse_dns_proto_filter(value, &ctx->config->dns_multi_ip_proto) != 0)
+                    yaml_fail(ctx, "invalid dns_multi_ip_proto '%s' (must be 'ipv4', 'ipv6' or 'any')", value);
             } else if (strcmp(ctx->current_key, "stats_log_interval") == 0) {
                 val = parse_int_strict(value, 0, 86400, "stats_log_interval", err_msg, sizeof(err_msg));
                 if (val < 0) {
@@ -1628,6 +1681,15 @@ YamlConfig *yaml_config_parse(const char *filename)
         return NULL;
     }
 
+    /* Resolve backends only now, when every global setting and every rule's
+       bind protocol is known, whatever the order of keys in the file. */
+    for (int i = 0; i < config->rule_count; i++) {
+        if (resolve_rule_backends(config, &config->rules[i]) != 0 || complete_rule(&config->rules[i]) != 0) {
+            yaml_config_free(config);
+            return NULL;
+        }
+    }
+
     /* Validate for duplicate bind addresses across all rules */
     for (int i = 0; i < config->rule_count; i++) {
         RuleInfo *rule_i = &config->rules[i];
@@ -1807,8 +1869,6 @@ void yaml_config_apply_globals(YamlConfig *config)
     bufferSize = config->buffer_size;
     globalDnsRefreshPeriod = config->dns_refresh;
     globalConnectTimeout = config->connect_timeout;
-    globalDnsMultiIpExpand = config->dns_multi_ip_expand;
-    globalDnsMultiIpProto = config->dns_multi_ip_proto;
     maxUdpConnections = config->max_udp_connections;
     listenBacklog = config->listen_backlog;
     poolMinFree = config->pool_min_free;

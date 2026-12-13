@@ -165,6 +165,16 @@ static void dns_refresh_done(void *owner, int status, struct addrinfo *res)
     }
 }
 
+int dns_proto_accepts(DnsProtoFilter filter, int family)
+{
+    switch (filter) {
+        case DNS_PROTO_IPV4: return family == AF_INET;
+        case DNS_PROTO_IPV6: return family == AF_INET6;
+        case DNS_PROTO_ANY:  return family == AF_INET || family == AF_INET6;
+    }
+    return 0;
+}
+
 /* Check if a string is an IP address (IPv4 or IPv6) */
 int isIpAddress(const char *str)
 {

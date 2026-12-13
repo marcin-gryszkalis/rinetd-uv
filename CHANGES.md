@@ -37,6 +37,17 @@
      previously the documented option had no effect and backends kept their start-up address
    - YAML multi-IP names: addresses leaving DNS remove their backend (connections drain, never used
      as fallback), new addresses reuse or add backends; status output shows `dns_removed`
+ * **INCOMPATIBILITY** legacy format: `dns-multi-ip-expand on` is a configuration error and `dns-multi-ip-proto`
+   only warns; both were accepted but had no effect (multi-IP load balancing exists only in YAML, convert with
+   `tools/conf2yaml.py`)
+ * YAML: backend host names are resolved after the whole file is parsed, so key order no longer matters
+   - `global.dns_multi_ip_expand` / `dns_multi_ip_proto` were ignored for rules written before `global`
+   - a rule's backends got TCP instead of UDP when `connect` preceded `bind`
+   - DNS refresh of a multi-IP name uses the address-family filter it was expanded with
+   - an invalid `dns_multi_ip_proto` value is an error (was a warning and fell back to `ipv4`)
+   - `dns_multi_ip_proto` also selects the address when only one passes it (previously the first address of any
+     family was used, e.g. IPv6 despite `ipv4`; SAST-2026-12 I9), also on DNS refresh; a host name without an
+     address of the selected family is a configuration error; literal addresses are not filtered
  * compile-time `printf` format checking for all logging functions (fixes a `%lld`/`uint64_t` mismatch in a debug message)
  * test suite: `test_acl.py`
 

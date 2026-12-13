@@ -551,8 +551,8 @@ Global options configure server-wide behavior. All settings are optional and hav
 | `pidfile` | `pid_file` | /var/run/rinetd-uv.pid | Path to PID file |
 | `buffersize` | `buffer_size` | 65536 | I/O buffer size in bytes (1024-1048576) |
 | `dns-refresh` | `dns_refresh` | 600 | Default DNS refresh interval in seconds (0 = disabled) |
-| `dns-multi-ip-expand` | `dns_multi_ip_expand` | true (YAML) / false (.conf) | Expand backends when DNS returns multiple IPs |
-| `dns-multi-ip-proto` | `dns_multi_ip_proto` | ipv4 | Protocol filter for DNS expansion: `ipv4`, `ipv6`, or `any` |
+| (N/A) | `dns_multi_ip_expand` | true | Expand backends when DNS returns multiple IPs (YAML only) |
+| (N/A) | `dns_multi_ip_proto` | ipv4 | Protocol filter for DNS expansion: `ipv4`, `ipv6`, or `any` (YAML only) |
 | `connect-timeout` | `connect_timeout` | 0 | Backend TCP connect timeout in seconds (0 = OS default, max 86400) |
 | `pool-min-free` | `pool_min_free` | 64 | Minimum pooled buffers (0-10000) |
 | `pool-max-free` | `pool_max_free` | 1024 | Maximum pooled buffers (1-100000) |
@@ -603,21 +603,10 @@ The global DNS refresh interval sets the default for all forwarding rules with b
 
 ##### DNS Multi-IP Automatic Load Balancing
 
-The `dns-multi-ip-expand` / `dns_multi_ip_expand` option enables automatic backend creation when a DNS name resolves to multiple IP addresses. When enabled, rinetd creates separate backend entries for each IP address, allowing automatic load balancing without explicit configuration.
+The `dns_multi_ip_expand` option enables automatic backend creation when a DNS name resolves to multiple IP addresses. When enabled (the default), rinetd creates separate backend entries for each IP address, allowing automatic load balancing without explicit configuration.
 
-**Format-specific defaults:**
-- **YAML format:** Enabled by default (`true`) - modern opt-out behavior
-- **Legacy .conf format:** Disabled by default (`false`) - backward compatibility, opt-in
+**YAML format only.** Load balancing needs the multi-backend rules of the YAML format; a legacy rule has a single destination and uses the first address a name resolves to. In a legacy file `dns-multi-ip-expand on` is a configuration error (`off` is accepted) and `dns-multi-ip-proto` is ignored with a warning; versions before 3.0 accepted both silently without effect. To use multi-IP load balancing, convert the file with `tools/conf2yaml.py`, which carries both settings over.
 
-**Legacy format:**
-```
-dns-multi-ip-expand on
-dns-refresh 300
-
-0.0.0.0 8080/tcp web.example.com 80
-```
-
-**YAML format:**
 ```yaml
 global:
   dns_multi_ip_expand: true
@@ -632,18 +621,21 @@ rules:
       algorithm: roundrobin
 ```
 
-**Protocol filtering** (`dns-multi-ip-proto` / `dns_multi_ip_proto`) controls which IP address types are used for expansion:
+**Protocol filtering** (`dns_multi_ip_proto`) controls which IP address types are used for expansion:
 - **`ipv4`** (default): Only use IPv4 addresses, skip IPv6
 - **`ipv6`**: Only use IPv6 addresses, skip IPv4
 - **`any`**: Use all addresses (both IPv4 and IPv6)
 
 This is useful when your network doesn't support IPv6 routing or you want to explicitly control the protocol used.
 
+While `dns_multi_ip_expand` is enabled, the filter applies to every backend host name, also when only one address passes it (that address is used) and on every DNS refresh. A host name without any address of the selected family is a configuration error, so with the default `ipv4` an IPv6-only name needs `dns_multi_ip_proto: ipv6` or `any`. Literal IP addresses are never filtered. With `dns_multi_ip_expand: false` the filter is not used and the first resolved address of either family is taken.
+
 **Behavior:**
 
 When a backend's DNS name resolves to multiple IPs:
 - If `dns_multi_ip_expand` is enabled: rinetd creates separate backends named `hostname[0]`, `hostname[1]`, etc., each pointing to one IP address (filtered by protocol)
-- If disabled: only the first resolved IP is used (legacy behavior)
+- If enabled but only one address passes the filter: that address is used, as a single backend
+- If disabled: only the first resolved IP (of either family) is used (legacy behavior)
 
 **Dynamic updates (YAML):** When DNS refresh occurs and the resolved IPs change:
 - IPs no longer in DNS are removed: their backend gets no new connections, existing connections drain (the status file shows it with `"dns_removed": true`). Unlike an unhealthy backend, a removed one is never used as a fail-open fallback.
@@ -993,9 +985,8 @@ pool-trim-delay 60000     # Trim delay in milliseconds (100-300000, default: 600
 # DNS refresh interval (default: 600 seconds = 10 minutes)
 dns-refresh 600
 
-# DNS multi-IP expansion (default: off for .conf files)
-# dns-multi-ip-expand on
-# dns-multi-ip-proto ipv4  # ipv4, ipv6, or any (default: ipv4)
+# DNS multi-IP load balancing (dns-multi-ip-expand) is available only in the
+# YAML format; convert this file with tools/conf2yaml.py to use it.
 
 # Listen backlog (1-65535, default: 128)
 listen-backlog 128

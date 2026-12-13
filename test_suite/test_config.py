@@ -615,3 +615,38 @@ def test_per_rule_allow_deny(rinetd, tcp_echo_server):
         pass  # Expected
 
 
+
+
+# === DNS multi-IP options in the legacy format ===
+# Multi-IP load balancing exists only in YAML; the legacy options used to be accepted and ignored.
+
+def _run_legacy(rinetd_path, lines):
+    conf = create_rinetd_conf(lines)
+    proc = subprocess.Popen([rinetd_path, "-f", "-c", conf], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        out, _ = proc.communicate(timeout=2)
+        return proc.returncode, out
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        out, _ = proc.communicate()
+        return None, out          # still running: configuration accepted
+
+
+def test_legacy_dns_multi_ip_expand_on_rejected(rinetd_path, tcp_echo_server):
+    rc, out = _run_legacy(rinetd_path, ["dns-multi-ip-expand on",
+                                        f"127.0.0.1 {get_free_port()} 127.0.0.1 {tcp_echo_server.actual_port}"])
+    assert rc not in (None, 0), out
+    assert "only in the YAML configuration format" in out and "conf2yaml" in out, out
+
+
+def test_legacy_dns_multi_ip_expand_off_accepted(rinetd_path, tcp_echo_server):
+    rc, out = _run_legacy(rinetd_path, ["dns-multi-ip-expand off",
+                                        f"127.0.0.1 {get_free_port()} 127.0.0.1 {tcp_echo_server.actual_port}"])
+    assert rc is None, out
+
+
+def test_legacy_dns_multi_ip_proto_warns(rinetd_path, tcp_echo_server):
+    rc, out = _run_legacy(rinetd_path, ["dns-multi-ip-proto ipv6",
+                                        f"127.0.0.1 {get_free_port()} 127.0.0.1 {tcp_echo_server.actual_port}"])
+    assert rc is None, out
+    assert "dns-multi-ip-proto at line 1 has no effect" in out, out

@@ -17,7 +17,6 @@
 #include "log.h"
 #include "net.h"
 #include "rinetd.h"
-#include "yaml_config.h"
 
 /* ---------------------------------------------------------------------------
    DnsQuery: a lookup that outlives its owner safely (SAST-2026-12 H6)
@@ -113,6 +112,7 @@ struct _dns_target {
     int protocol;
     int period;                 /* seconds, > 0 */
     int group;                  /* 1: implicit backends of a multi-IP name */
+    DnsProtoFilter proto;       /* family filter the name was resolved with at load */
     int backend_index;          /* group == 0: index of the backend in rule->backends */
 };
 
@@ -172,16 +172,24 @@ static void enable_backend(BackendInfo *b)
     b->current_weight = 0;
 }
 
-/* Explicit backend: like legacy rules, only the first address is used. */
+/* Explicit backend: the first address the family filter accepts, as at load. */
 static void apply_single(DnsTarget *t, struct addrinfo *res)
 {
     RuleInfo *rule = t->rule;
     BackendInfo *b = &rule->backends[t->backend_index];
 
-    if (same_address(res, b->addrInfo))
+    struct addrinfo *pick = NULL;
+    for (struct addrinfo *ai = res; ai && !pick; ai = ai->ai_next)
+        if (dns_proto_accepts(t->proto, ai->ai_family))
+            pick = ai;
+    if (!pick) {
+        logWarning("DNS refresh for %s returned no usable address, keeping %s\n", t->host, backend_label(b));
+        return;
+    }
+    if (same_address(pick, b->addrInfo))
         return;
 
-    struct addrinfo *first = lb_dup_addrinfo(res);
+    struct addrinfo *first = lb_dup_addrinfo(pick);
     if (!first) {
         logError("out of memory applying DNS refresh for %s\n", t->host);
         return;
@@ -197,15 +205,6 @@ static void apply_single(DnsTarget *t, struct addrinfo *res)
     b->addrInfo_is_dup = 1;
     enable_backend(b);
     lb_rule_update_stats(rule);
-}
-
-static int family_allowed(int family)
-{
-    if (globalDnsMultiIpProto == DNS_PROTO_IPV4)
-        return family == AF_INET;
-    if (globalDnsMultiIpProto == DNS_PROTO_IPV6)
-        return family == AF_INET6;
-    return family == AF_INET || family == AF_INET6;
 }
 
 /* Appends a backend for addr, modelled on an existing member of the group. */
@@ -246,6 +245,7 @@ static int append_member(DnsTarget *t, BackendInfo const *model, struct addrinfo
     nb.dns_target = t;
     nb.is_implicit = 1;
     nb.dns_ip_index = index;
+    nb.dns_proto = model->dns_proto;
     rule->backends[rule->backend_count++] = nb;
     return 0;
 }
@@ -262,7 +262,7 @@ static void apply_group(DnsTarget *t, struct addrinfo *res)
     int limit = LB_MAX_BACKENDS_PER_RULE < GROUP_MAX_ADDRESSES ? LB_MAX_BACKENDS_PER_RULE : GROUP_MAX_ADDRESSES;
 
     for (struct addrinfo *ai = res; ai && ncand < limit; ai = ai->ai_next) {
-        if (!family_allowed(ai->ai_family))
+        if (!dns_proto_accepts(t->proto, ai->ai_family))
             continue;
         int dup = 0;
         for (int c = 0; c < ncand && !dup; ++c)
@@ -412,6 +412,7 @@ static DnsTarget *target_new(RuleInfo *rule, BackendInfo const *b, int index)
     t->protocol = b->protocol;
     t->period = effective_period(rule, b);
     t->group = b->is_implicit;
+    t->proto = b->dns_proto;
     t->backend_index = index;
 
     int ret = uv_timer_init(main_loop, &t->timer);
