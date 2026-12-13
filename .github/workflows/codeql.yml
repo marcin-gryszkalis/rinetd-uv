@@ -91,7 +91,7 @@ jobs:
       shell: bash
       run: |
           sudo apt-get update
-          sudo apt-get install -y autoconf automake libtool pkg-config libuv1-dev peg ccache
+          sudo apt-get install -y autoconf automake libtool pkg-config libuv1-dev libyaml-dev ccache
           autoreconf -fiv
           ./configure
           make

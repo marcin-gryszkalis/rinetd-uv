@@ -13,6 +13,8 @@ on:
       - 'aclocal.m4'
       - 'configure.ac'
       - 'Makefile.am'
+      - 'src/Makefile.am'
+      - 'CMakeLists.txt'
       - '.github/workflows/build.yml'
   pull_request:
     branches:
@@ -23,6 +25,8 @@ on:
       - 'aclocal.m4'
       - 'configure.ac'
       - 'Makefile.am'
+      - 'src/Makefile.am'
+      - 'CMakeLists.txt'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -45,13 +49,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y autoconf automake libtool pkg-config libuv1-dev peg ccache
+          sudo apt-get install -y autoconf automake libtool pkg-config libuv1-dev libyaml-dev ccache
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: |
           # Suppress all 3 lines of each warning: "libuv 1.51.0 is already installed and up-to-date. To reinstall 1.51.0, run: brew reinstall libuv"
-          brew install --quiet autoconf automake libtool pkg-config peg libuv ccache
+          brew install --quiet autoconf automake libtool pkg-config libuv libyaml ccache
 
       - name: Restore ccache cache
         if: runner.os != 'Windows'

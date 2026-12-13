@@ -40,4 +40,3 @@ Dockerfile
 make-release.py
 pytest.ini
 release.sh.template
-rinetd-uv.conf
