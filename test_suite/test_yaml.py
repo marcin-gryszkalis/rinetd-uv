@@ -443,20 +443,20 @@ class TestInvalidCombinations:
     """Tests for invalid combinations of values."""
 
     def test_backend_with_both_host_and_path(self, rinetd_path, tmp_path):
-        """Backend with both host and path should fail."""
-        yaml_content = """
+        """A rule may mix TCP and Unix socket backends."""
+        port = get_free_port()
+        yaml_content = f"""
 rules:
   - name: test
-    bind: "127.0.0.1:8080/tcp"
+    bind: "127.0.0.1:{port}/tcp"
     connect:
       - dest: "127.0.0.1:9090"
       - dest: "unix:/tmp/test.sock"
 """
-        # Note: This test now verifies a valid config - having both TCP and Unix socket
-        # backends is allowed. The original test concept is no longer applicable.
         success, stdout, stderr = run_rinetd_with_yaml(
             rinetd_path, yaml_content, tmp_path, expect_success=True
         )
+        assert success, f"TCP and Unix socket backends in one rule should work: {stderr}"
 
     def test_udp_with_unix_socket(self, rinetd_path, tmp_path):
         """UDP listener with Unix socket backend should fail."""
@@ -473,19 +473,18 @@ rules:
         assert not success, "Should fail with UDP to Unix socket"
 
     def test_mixed_protocol_backends(self, rinetd_path, tmp_path):
-        """Mixing TCP and UDP backends should fail (protocols must match)."""
-        # Actually, TCP listener to TCP backends is normal
-        # But can't have TCP listener forward to UDP backend
-        yaml_content = """
+        """A backend without a protocol inherits the listener's."""
+        port = get_free_port()
+        yaml_content = f"""
 rules:
   - name: test
-    bind: "127.0.0.1:8080/tcp"
+    bind: "127.0.0.1:{port}/tcp"
     connect: "127.0.0.1:9090"
 """
-        # This is valid - backends inherit protocol from bind
         success, stdout, stderr = run_rinetd_with_yaml(
             rinetd_path, yaml_content, tmp_path, expect_success=True
         )
+        assert success, f"Backend inheriting the listener protocol should work: {stderr}"
 
     def test_duplicate_rule_names(self, rinetd_path, tmp_path):
         """Duplicate rule names should fail."""
@@ -776,12 +775,15 @@ rules:
 
     def test_many_rules(self, rinetd_path, tmp_path):
         """Many rules (10) should work."""
-        base_port = 20000
+        # A fixed port range collides with parallel workers; get_free_port() may repeat a port
+        ports = set()
+        while len(ports) < 10:
+            ports.add(get_free_port())
         rules = "\n".join([
             f"""  - name: rule-{i}
-    bind: "127.0.0.1:{base_port + i}/tcp"
+    bind: "127.0.0.1:{port}/tcp"
     connect: "127.0.0.1:{9000 + i}\""""
-            for i in range(10)
+            for i, port in enumerate(sorted(ports))
         ])
         yaml_content = f"""
 rules:
