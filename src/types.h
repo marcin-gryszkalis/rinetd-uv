@@ -74,6 +74,8 @@ typedef struct _server_info ServerInfo;
 typedef struct _rule_info RuleInfo;
 typedef struct _backend_info BackendInfo;
 typedef struct _affinity_table AffinityTable;
+typedef struct _dns_query DnsQuery;     /* dns_refresh.c */
+typedef struct _dns_target DnsTarget;   /* dns_refresh.c */
 
 /* Backend information for load balancing */
 struct _backend_info {
@@ -113,12 +115,11 @@ struct _backend_info {
     int64_t current_weight;              /* For smooth weighted round-robin */
     int effective_weight;               /* Weight adjusted by health */
 
-    /* DNS refresh (per-backend override) */
-    uv_getaddrinfo_t *dns_req;
-    uv_timer_t dns_timer;
-    int dns_timer_initialized;
-    int dns_timer_closing;
-    int dns_refresh_period;             /* 0 = use rule/global default */
+    /* DNS refresh. The timer and the pending lookup live in the DnsTarget, not
+       here: this struct sits in a realloc()able array, libuv handles must not move. */
+    int dns_refresh_period;             /* seconds, 0 = disabled, -1 = use rule/global default */
+    DnsTarget *dns_target;              /* shared by all backends of one multi-IP name */
+    int disabled;                       /* address no longer in DNS: never selected, connections drain */
     char *host_saved;                   /* Hostname for async resolution */
     char *port_saved;                   /* Port for async resolution */
 
@@ -165,7 +166,9 @@ struct _rule_info {
     int timeout;                        /* UDP timeout in seconds */
     int keepalive;                      /* TCP keepalive: 1=enabled, 0=disabled */
     int connect_timeout;                /* Backend connect timeout in seconds (0 = OS default) */
-    int dns_refresh_period;             /* Default DNS refresh for backends */
+    int dns_refresh_period;             /* Default for backends: seconds, 0 = disabled, -1 = global */
+    DnsTarget **dns_targets;            /* Backend names re-resolved periodically */
+    int dns_target_count;
     int socketMode;                     /* Unix socket file permissions (octal, 0 = use default) */
 };
 
@@ -217,7 +220,7 @@ struct _server_info {
     int dns_timer_initialized;            /* Track if timer created */
     int dns_timer_closing;                /* Track if timer close in progress */
     int consecutive_failures;             /* Backend connection failure counter */
-    uv_getaddrinfo_t *dns_req;            /* Pending async DNS request */
+    DnsQuery *dns_query;                  /* Pending async DNS request (dns_refresh.c) */
     char *toHost_saved;                   /* Hostname for async resolution */
     char *toPort_saved;                   /* Port for async resolution */
     int toProtocol_saved;                 /* Protocol for async resolution */

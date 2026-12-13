@@ -394,32 +394,6 @@ static int add_backend_from_dest(ParserContext *ctx, const char *dest_str)
 }
 
 /* Duplicate a single addrinfo node (not the chain) */
-static struct addrinfo *dup_single_addrinfo(struct addrinfo *src)
-{
-    struct addrinfo *dst = calloc(1, sizeof(struct addrinfo));
-    if (!dst) return NULL;
-
-    dst->ai_flags = src->ai_flags;
-    dst->ai_family = src->ai_family;
-    dst->ai_socktype = src->ai_socktype;
-    dst->ai_protocol = src->ai_protocol;
-    dst->ai_addrlen = src->ai_addrlen;
-    dst->ai_next = NULL;  /* Break chain */
-
-    if (src->ai_addr) {
-        dst->ai_addr = malloc(src->ai_addrlen);
-        if (!dst->ai_addr) { free(dst); return NULL; }
-        memcpy(dst->ai_addr, src->ai_addr, src->ai_addrlen);
-    }
-
-    if (src->ai_canonname) {
-        dst->ai_canonname = strdup(src->ai_canonname);
-        if (!dst->ai_canonname) { free(dst->ai_addr); free(dst); return NULL; }
-    }
-
-    return dst;
-}
-
 /* Note: format_addr_ip is now format_addr_ip in net.c */
 
 /* Expand backend when DNS returns multiple IPs
@@ -477,7 +451,7 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
         new_backend.name = safe_strdup(name_buf, 255);
 
         /* Duplicate single addrinfo (break chain) -- manually allocated, not from getaddrinfo */
-        new_backend.addrInfo = dup_single_addrinfo(cur);
+        new_backend.addrInfo = lb_dup_addrinfo(cur);
         new_backend.addrInfo_is_dup = 1;
         if (!new_backend.addrInfo) {
             logError("Failed to duplicate addrinfo for %s\n", name_buf);
@@ -506,7 +480,7 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
 
         /* Deep-copy shared pointers that the template owns */
         if (template_backend->sourceAddrInfo) {
-            new_backend.sourceAddrInfo = dup_single_addrinfo(template_backend->sourceAddrInfo);
+            new_backend.sourceAddrInfo = lb_dup_addrinfo(template_backend->sourceAddrInfo);
             new_backend.sourceAddrInfo_is_dup = 1;
         } else {
             new_backend.sourceAddrInfo = NULL;
@@ -1046,6 +1020,12 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 else ctx->current_rule->timeout = val;
             } else if (strcmp(ctx->current_key, "keepalive") == 0) {
                 ctx->current_rule->keepalive = parse_bool(value, 1);
+            } else if (strcmp(ctx->current_key, "dns_refresh") == 0) {
+                /* Default for the rule's backends; a backend's own dns_refresh wins */
+                char err_msg[256];
+                int val = parse_int_strict(value, 0, 86400*7, "dns_refresh", err_msg, sizeof(err_msg));
+                if (val < 0) { logError("%s\n", err_msg); ctx->error = 1; }
+                else ctx->current_rule->dns_refresh_period = val;
             } else if (strcmp(ctx->current_key, "connect_timeout") == 0) {
                 char err_msg[256];
                 int val = parse_int_strict(value, 0, 86400, "connect_timeout", err_msg, sizeof(err_msg));

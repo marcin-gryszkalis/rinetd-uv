@@ -29,6 +29,14 @@
      of the same type, deny rules matching no client admitted by the allow rules
  * documentation: examples no longer combine `allow` with a catch-all `deny "*"` (which rejected every client);
    the sample `rinetd-uv.conf` no longer has a forwarding rule whose allow rule lay outside the global allow rules
+ * DNS refresh (SAST-2026-12: H6, M5)
+   - fix use-after-free when a reload or shutdown happens while a DNS refresh lookup is in flight
+     (the late result wrote into freed rule memory and could replace the destination of a new rule)
+   - YAML: backend host names are now actually re-resolved (`dns_refresh` per backend, new per-rule
+     `dns_refresh`, global default; 0 disables), also immediately when a backend becomes unhealthy;
+     previously the documented option had no effect and backends kept their start-up address
+   - YAML multi-IP names: addresses leaving DNS remove their backend (connections drain, never used
+     as fallback), new addresses reuse or add backends; status output shows `dns_removed`
  * compile-time `printf` format checking for all logging functions (fixes a `%lld`/`uint64_t` mismatch in a debug message)
  * test suite: `test_acl.py`
 

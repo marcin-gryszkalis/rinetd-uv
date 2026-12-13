@@ -484,16 +484,22 @@ overrides:</p>
 <p><strong>Legacy format:</strong></p>
 <pre><code>0.0.0.0 8080/tcp backend.example.com 80 [dns-refresh=300]
 0.0.0.0 8081/tcp backend2.example.com 80 [dns-refresh=0]</code></pre>
-<p><strong>YAML format:</strong></p>
+<p><strong>YAML format</strong> (per backend, or per rule as the default
+for its backends):</p>
 <div class="sourceCode" id="cb26"><pre
 class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rules</span><span class="kw">:</span></span>
 <span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">- </span><span class="fu">name</span><span class="kw">:</span><span class="at"> web-forward</span></span>
 <span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0.0.0.0:8080/tcp&quot;</span></span>
-<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
-<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backend.example.com:80&quot;</span></span>
-<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span></span></code></pre></div>
-<p>Setting <code>dns-refresh=0</code> / <code>dns_refresh: 0</code>
-disables periodic DNS refresh for that rule/backend.</p>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">120</span><span class="at">              # default for the backends of this rule</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backend.example.com:80&quot;</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">dns_refresh</span><span class="kw">:</span><span class="at"> </span><span class="dv">300</span><span class="at">          # this backend</span><span class="er">: </span><span class="at">overrides the rule value</span></span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">- </span><span class="fu">dest</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;backup.example.com:80&quot;</span><span class="at">   </span><span class="co"># uses the rule value (120)</span></span></code></pre></div>
+<p>In YAML the interval of a backend is its own
+<code>dns_refresh</code>, else the rule’s <code>dns_refresh</code>, else
+the global one. Setting <code>dns-refresh=0</code> /
+<code>dns_refresh: 0</code> disables DNS refresh (periodic and
+failure-triggered) for that rule/backend.</p>
 <p><strong>Behavior:</strong></p>
 <ul>
 <li><strong>Hostname detection:</strong> DNS refresh is only enabled for
@@ -504,11 +510,16 @@ address until they close naturally.</li>
 <li><strong>New connections:</strong> Immediately use the newly resolved
 IP address.</li>
 <li><strong>Failure-triggered refresh:</strong> After 3 consecutive
-connection failures to a backend, DNS is re-resolved immediately
+connection failures to a backend (YAML: when a backend reaches its
+<code>health_threshold</code>), DNS is re-resolved immediately
 (regardless of the timer interval).</li>
+<li><strong>Failed lookups:</strong> If re-resolution fails, the current
+address is kept.</li>
 <li><strong>SIGHUP compatibility:</strong> Sending SIGHUP still forces
-immediate re-resolution of all hostnames (existing behavior
-preserved).</li>
+immediate re-resolution of all hostnames (existing behavior preserved).
+A reload does not wait for a refresh in progress (its late result is
+discarded); shutdown waits for it to finish, at most the resolver
+timeout.</li>
 <li><strong>Multiple IPs:</strong> In case DNS returns multiple
 addresses for given hostname - the first one will be used; with random
 order in returned set you may get frequent changes of IP assigned to
@@ -977,17 +988,25 @@ want to explicitly control the protocol used.</p>
 backends named <code>hostname[0]</code>, <code>hostname[1]</code>, etc.,
 each pointing to one IP address (filtered by protocol) - If disabled:
 only the first resolved IP is used (legacy behavior)</p>
-<p><strong>Dynamic updates:</strong> When DNS refresh occurs and the
-resolved IPs change: - New IPs are automatically added as new backends -
-IPs no longer in DNS are gracefully removed (backends marked unhealthy,
-connections drained) - Changes are logged with <code>[INFO]</code>
-messages</p>
+<p><strong>Dynamic updates (YAML):</strong> When DNS refresh occurs and
+the resolved IPs change: - IPs no longer in DNS are removed: their
+backend gets no new connections, existing connections drain (the status
+file shows it with <code>"dns_removed": true</code>). Unlike an
+unhealthy backend, a removed one is never used as a fail-open fallback.
+- New IPs take over a removed backend that has no connections left, or
+are added as new backends (up to 100 backends per rule) - An answer
+without any address passing the protocol filter (or a failed lookup)
+keeps the current backends - Changes are logged with <code>[INFO]</code>
+messages - Whether a name is expanded is decided when the configuration
+is loaded: a name that resolved to a single address stays a single
+backend (following the first address) until the next reload</p>
 <p><strong>Example log output:</strong></p>
 <pre><code>[INFO] DNS for web.example.com resolved to 4 IPs (2 after IPv4 filter), expanding to separate backends
 [INFO]   Created implicit backend web.example.com[0] -&gt; 10.0.0.1
 [INFO]   Created implicit backend web.example.com[1] -&gt; 10.0.0.2
-[INFO] DNS refresh: adding implicit backend for new IP 10.0.0.3
-[INFO] DNS refresh: removing implicit backend web.example.com[1] - IP 10.0.0.2 no longer in DNS</code></pre>
+[INFO] DNS refresh: removing implicit backend web.example.com[1] - IP 10.0.0.2 no longer in DNS
+[INFO] DNS refresh: implicit backend web.example.com[1] now points to new IP 10.0.0.3
+[INFO] DNS refresh: adding implicit backend web.example.com[2] -&gt; 10.0.0.4</code></pre>
 <h4 id="listen-backlog">Listen Backlog</h4>
 <p>The TCP/Unix socket listen backlog determines how many pending
 connections can queue before the OS starts rejecting new ones. Higher
@@ -1283,8 +1302,8 @@ options:</p>
 <tr>
 <td><code>dns_refresh</code></td>
 <td>integer</td>
-<td>global default</td>
-<td>DNS refresh interval override</td>
+<td>rule’s <code>dns_refresh</code>, else global</td>
+<td>DNS refresh interval in seconds (0 = disabled)</td>
 </tr>
 <tr>
 <td><code>src</code></td>

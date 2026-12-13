@@ -7,6 +7,7 @@ rinetd_uv_SOURCES = rinetd.c rinetd.h \
                     parse.c parse.h \
                     match.c match.h \
                     net.c net.h \
+                    dns_refresh.c dns_refresh.h \
                     buffer_pool.c buffer_pool.h \
                     loadbalancer.c loadbalancer.h \
                     affinity.c affinity.h \

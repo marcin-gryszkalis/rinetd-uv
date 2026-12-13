@@ -17,6 +17,7 @@
 #include "loadbalancer.h"
 #include "affinity.h"
 #include "log.h"
+#include "dns_refresh.h"
 
 /* Hash function for IP addresses (for IP-hash algorithm) */
 static uint32_t hash_ip_address(struct sockaddr_storage *addr)
@@ -44,6 +45,17 @@ static uint32_t hash_ip_address(struct sockaddr_storage *addr)
     return hash;
 }
 
+/* Fallback when no backend is eligible: the first one whose address is
+   still in DNS. NULL only if every backend was disabled by a DNS refresh;
+   sending to an address that left DNS is never the fallback. */
+static BackendInfo *first_enabled(RuleInfo *rule)
+{
+    for (int i = 0; i < rule->backend_count; i++)
+        if (!rule->backends[i].disabled)
+            return &rule->backends[i];
+    return NULL;
+}
+
 /* Select backend using round-robin algorithm */
 static BackendInfo *select_round_robin(RuleInfo *rule)
 {
@@ -61,7 +73,7 @@ static BackendInfo *select_round_robin(RuleInfo *rule)
     }
 
     /* All backends unhealthy - return first one anyway */
-    return &rule->backends[0];
+    return first_enabled(rule);
 }
 
 /* Select backend using weighted round-robin algorithm (Nginx smooth WRR) */
@@ -92,7 +104,7 @@ static BackendInfo *select_weighted_round_robin(RuleInfo *rule)
     }
 
     /* All backends unhealthy - try first one */
-    return &rule->backends[0];
+    return first_enabled(rule);
 }
 
 /* Select backend using least connections algorithm with round-robin tie-breaking */
@@ -123,7 +135,7 @@ static BackendInfo *select_least_conn(RuleInfo *rule)
 
     if (tied_count == 0) {
         /* All backends unhealthy - return first one */
-        return &rule->backends[0];
+        return first_enabled(rule);
     }
 
     /* Second pass: select the (rr_index % tied_count)-th backend with min connections */
@@ -147,7 +159,7 @@ static BackendInfo *select_least_conn(RuleInfo *rule)
     }
 
     /* Fallback - should not reach here */
-    return &rule->backends[0];
+    return first_enabled(rule);
 }
 
 /* Select backend using random algorithm */
@@ -164,8 +176,16 @@ static BackendInfo *select_random(RuleInfo *rule)
     }
 
     if (healthy_count == 0) {
-        /* All unhealthy - pick random from all */
-        return &rule->backends[rand() % rule->backend_count];
+        /* All unhealthy - pick random from those still in DNS */
+        int enabled = 0;
+        for (int i = 0; i < rule->backend_count; i++)
+            enabled += !rule->backends[i].disabled;
+        if (enabled == 0)
+            return NULL;
+        int pick = rand() % enabled;
+        for (int i = 0; i < rule->backend_count; i++)
+            if (!rule->backends[i].disabled && pick-- == 0)
+                return &rule->backends[i];
     }
 
     /* Pick random from healthy */
@@ -178,7 +198,7 @@ static BackendInfo *select_random(RuleInfo *rule)
         }
     }
 
-    return &rule->backends[0];
+    return first_enabled(rule);
 }
 
 /* Select backend using IP hash algorithm */
@@ -205,7 +225,8 @@ static BackendInfo *select_ip_hash(RuleInfo *rule, struct sockaddr_storage *clie
     }
 
     /* All unhealthy - return originally hashed backend */
-    return &rule->backends[hash % rule->backend_count];
+    backend = &rule->backends[hash % rule->backend_count];
+    return backend->disabled ? first_enabled(rule) : backend;
 }
 
 BackendInfo *lb_select_backend(RuleInfo *rule, struct sockaddr_storage *client_addr)
@@ -215,7 +236,7 @@ BackendInfo *lb_select_backend(RuleInfo *rule, struct sockaddr_storage *client_a
 
     /* Single backend - no load balancing needed */
     if (rule->backend_count == 1)
-        return &rule->backends[0];
+        return first_enabled(rule);
 
     /* Check affinity table first */
     if (rule->affinity_table && client_addr) {
@@ -278,6 +299,10 @@ void lb_backend_mark_success(BackendInfo *backend, RuleInfo *rule)
     if (!backend)
         return;
 
+    /* Late result of a connection to an address that left DNS */
+    if (backend->disabled)
+        return;
+
     int was_unhealthy = !backend->healthy;
 
     backend->consecutive_failures = 0;
@@ -296,6 +321,9 @@ void lb_backend_mark_success(BackendInfo *backend, RuleInfo *rule)
 void lb_backend_mark_failure(BackendInfo *backend, RuleInfo *rule)
 {
     if (!backend)
+        return;
+
+    if (backend->disabled)
         return;
 
     backend->consecutive_failures++;
@@ -318,12 +346,14 @@ void lb_backend_mark_failure(BackendInfo *backend, RuleInfo *rule)
                        rule->healthy_count, rule->backend_count,
                        recovery);
         }
+        /* The name may point somewhere else by now */
+        dns_refresh_backend_failed(backend);
     }
 }
 
 int lb_backend_should_retry(BackendInfo *backend, RuleInfo *rule)
 {
-    if (!backend)
+    if (!backend || backend->disabled)
         return 0;
 
     /* Healthy backends are always available */
@@ -371,6 +401,7 @@ void lb_rule_init(RuleInfo *rule)
     rule->affinity_ttl = LB_DEFAULT_AFFINITY_TTL;
     rule->affinity_max_entries = LB_DEFAULT_AFFINITY_MAX_ENTRIES;
     rule->keepalive = 1;
+    rule->dns_refresh_period = -1;  /* not set: global default */
 }
 
 void lb_backend_init(BackendInfo *backend)
@@ -382,6 +413,7 @@ void lb_backend_init(BackendInfo *backend)
     backend->healthy = 1;
     backend->weight = LB_DEFAULT_WEIGHT;
     backend->effective_weight = LB_DEFAULT_WEIGHT;
+    backend->dns_refresh_period = -1;  /* not set: rule or global default */
 
     /* DNS multi-IP tracking */
     backend->dns_parent_name = NULL;
@@ -411,6 +443,38 @@ void lb_rule_cleanup(RuleInfo *rule)
         affinity_table_free(rule->affinity_table);
 
     memset(rule, 0, sizeof(*rule));
+}
+
+struct addrinfo *lb_dup_addrinfo(struct addrinfo const *src)
+{
+    struct addrinfo *dst = calloc(1, sizeof(struct addrinfo));
+    if (!dst)
+        return NULL;
+
+    dst->ai_flags = src->ai_flags;
+    dst->ai_family = src->ai_family;
+    dst->ai_socktype = src->ai_socktype;
+    dst->ai_protocol = src->ai_protocol;
+    dst->ai_addrlen = src->ai_addrlen;
+    dst->ai_next = NULL;
+
+    if (src->ai_addr) {
+        dst->ai_addr = malloc(src->ai_addrlen);
+        if (!dst->ai_addr) {
+            free(dst);
+            return NULL;
+        }
+        memcpy(dst->ai_addr, src->ai_addr, src->ai_addrlen);
+    }
+    if (src->ai_canonname) {
+        dst->ai_canonname = strdup(src->ai_canonname);
+        if (!dst->ai_canonname) {
+            free(dst->ai_addr);
+            free(dst);
+            return NULL;
+        }
+    }
+    return dst;
 }
 
 void lb_free_dup_addrinfo(struct addrinfo *ai)
@@ -465,7 +529,11 @@ void lb_rule_update_stats(RuleInfo *rule)
 
     for (int i = 0; i < rule->backend_count; i++) {
         BackendInfo *b = &rule->backends[i];
-        rule->total_weight += b->weight;
+        if (b->disabled) {
+            b->effective_weight = 0;
+            continue;
+        }
+        rule->total_weight += (uint64_t)b->weight;
         b->effective_weight = b->healthy ? b->weight : 0;
         if (b->healthy)
             rule->healthy_count++;

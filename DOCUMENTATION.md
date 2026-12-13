@@ -365,25 +365,28 @@ The global default is set via `dns-refresh` / `dns_refresh` (see **Global Option
 0.0.0.0 8081/tcp backend2.example.com 80 [dns-refresh=0]
 ```
 
-**YAML format:**
+**YAML format** (per backend, or per rule as the default for its backends):
 ```yaml
 rules:
   - name: web-forward
     bind: "0.0.0.0:8080/tcp"
+    dns_refresh: 120              # default for the backends of this rule
     connect:
       - dest: "backend.example.com:80"
-        dns_refresh: 300
+        dns_refresh: 300          # this backend: overrides the rule value
+      - dest: "backup.example.com:80"   # uses the rule value (120)
 ```
 
-Setting `dns-refresh=0` / `dns_refresh: 0` disables periodic DNS refresh for that rule/backend.
+In YAML the interval of a backend is its own `dns_refresh`, else the rule's `dns_refresh`, else the global one. Setting `dns-refresh=0` / `dns_refresh: 0` disables DNS refresh (periodic and failure-triggered) for that rule/backend.
 
 **Behavior:**
 
 - **Hostname detection:** DNS refresh is only enabled for backend (target) hostnames. Rules with IP addresses (IPv4 or IPv6) automatically skip DNS refresh.
 - **Existing connections:** Continue using the old IP address until they close naturally.
 - **New connections:** Immediately use the newly resolved IP address.
-- **Failure-triggered refresh:** After 3 consecutive connection failures to a backend, DNS is re-resolved immediately (regardless of the timer interval).
-- **SIGHUP compatibility:** Sending SIGHUP still forces immediate re-resolution of all hostnames (existing behavior preserved).
+- **Failure-triggered refresh:** After 3 consecutive connection failures to a backend (YAML: when a backend reaches its `health_threshold`), DNS is re-resolved immediately (regardless of the timer interval).
+- **Failed lookups:** If re-resolution fails, the current address is kept.
+- **SIGHUP compatibility:** Sending SIGHUP still forces immediate re-resolution of all hostnames (existing behavior preserved). A reload does not wait for a refresh in progress (its late result is discarded); shutdown waits for it to finish, at most the resolver timeout.
 - **Multiple IPs:** In case DNS returns multiple addresses for given hostname - the first one will be used; with random order in returned set you may get frequent changes of IP assigned to given rule. See also: **DNS Multi-IP Automatic Load Balancing** in the **Global Options** section.
 
 ##### Unix Socket Mode
@@ -642,18 +645,21 @@ When a backend's DNS name resolves to multiple IPs:
 - If `dns_multi_ip_expand` is enabled: rinetd creates separate backends named `hostname[0]`, `hostname[1]`, etc., each pointing to one IP address (filtered by protocol)
 - If disabled: only the first resolved IP is used (legacy behavior)
 
-**Dynamic updates:** When DNS refresh occurs and the resolved IPs change:
-- New IPs are automatically added as new backends
-- IPs no longer in DNS are gracefully removed (backends marked unhealthy, connections drained)
+**Dynamic updates (YAML):** When DNS refresh occurs and the resolved IPs change:
+- IPs no longer in DNS are removed: their backend gets no new connections, existing connections drain (the status file shows it with `"dns_removed": true`). Unlike an unhealthy backend, a removed one is never used as a fail-open fallback.
+- New IPs take over a removed backend that has no connections left, or are added as new backends (up to 100 backends per rule)
+- An answer without any address passing the protocol filter (or a failed lookup) keeps the current backends
 - Changes are logged with `[INFO]` messages
+- Whether a name is expanded is decided when the configuration is loaded: a name that resolved to a single address stays a single backend (following the first address) until the next reload
 
 **Example log output:**
 ```
 [INFO] DNS for web.example.com resolved to 4 IPs (2 after IPv4 filter), expanding to separate backends
 [INFO]   Created implicit backend web.example.com[0] -> 10.0.0.1
 [INFO]   Created implicit backend web.example.com[1] -> 10.0.0.2
-[INFO] DNS refresh: adding implicit backend for new IP 10.0.0.3
 [INFO] DNS refresh: removing implicit backend web.example.com[1] - IP 10.0.0.2 no longer in DNS
+[INFO] DNS refresh: implicit backend web.example.com[1] now points to new IP 10.0.0.3
+[INFO] DNS refresh: adding implicit backend web.example.com[2] -> 10.0.0.4
 ```
 
 #### Listen Backlog
@@ -907,7 +913,7 @@ Each backend in a YAML `connect` list supports these options:
 | `dest` | string | (required) | Destination address in `host:port/proto` or `unix:path` format |
 | `name` | string | auto-generated | Backend name for status/logs |
 | `weight` | integer | 1 | Weight for weighted algorithms (1-100) |
-| `dns_refresh` | integer | global default | DNS refresh interval override |
+| `dns_refresh` | integer | rule's `dns_refresh`, else global | DNS refresh interval in seconds (0 = disabled) |
 | `src` | string | (none) | Source address for outgoing connections |
 
 ### Include Directive (legacy format only)

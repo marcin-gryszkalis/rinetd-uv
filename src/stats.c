@@ -477,6 +477,7 @@ static char *generate_json_status(void)
                     "          \"name\": \"%s\",\n"
                     "          \"host\": \"%s\",\n"
                     "          \"healthy\": %s,\n"
+                    "          \"dns_removed\": %s,\n"
                     "          \"is_implicit\": %d,\n"
                     "          \"dns_parent_name\": %s%s%s,\n"
                     "          \"dns_ip_index\": %d,\n"
@@ -488,6 +489,7 @@ static char *generate_json_status(void)
                     be_name_escaped,
                     host_ip,
                     be->healthy ? "true" : "false",
+                    be->disabled ? "true" : "false",
                     be->is_implicit,
                     be->dns_parent_name ? "\"" : "",
                     be->dns_parent_name ? dns_parent_escaped : "null",
@@ -643,7 +645,7 @@ static char *generate_text_status(void)
                 BUF_PRINTF(text_fail,
                     "      %s: %s, active=%llu, total=%llu\n",
                     be->name ? be->name : "unnamed",
-                    be->healthy ? "healthy" : "unhealthy",
+                    be->disabled ? "removed from DNS" : be->healthy ? "healthy" : "unhealthy",
                     (unsigned long long)be->active_connections,
                     (unsigned long long)be->total_connections);
             }

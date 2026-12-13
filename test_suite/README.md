@@ -342,6 +342,16 @@ Allow/deny matching on binary addresses and strict validation of access rules (l
 | `TestYamlAccess` | Scalar/list `allow`/`deny`, global rules, invalid patterns and invalid YAML structure rejected with a line number |
 | `TestAclAnalysis` | Load-time analysis: scopes whose allow rules are all overridden are rejected, rules without effect warn |
 
+### test_dns_refresh.py - DNS Refresh Tests
+
+Re-resolution of backend names (YAML and legacy) and reload/shutdown while a lookup is in flight. Uses `dns_shim.c`, an `LD_PRELOAD` wrapper around `getaddrinfo()` built by the test (needs a C compiler, Linux only), and backends on `127.0.0.2`-`127.0.0.5`.
+
+| Test class | Description |
+|------------|-------------|
+| `TestYamlRefresh` | Per-backend/per-rule interval, `0` disables, failure-triggered refresh, multi-IP backends added and removed |
+| `TestLegacyRefresh` | Legacy `[dns-refresh=N]` follows DNS changes |
+| `TestLookupInFlight` | SIGHUP / SIGTERM while a slow lookup is in flight (run with an ASan build to detect use-after-free) |
+
 ### test_lb.py - Load Balancing Feature Tests
 
 Tests for YAML-based load balancing features including many:many forwarding, algorithms, health checking, and affinity.
@@ -410,6 +420,7 @@ test_suite/
 ├── test_config.py        # Configuration directive tests (legacy format)
 ├── test_yaml.py          # YAML configuration validation tests
 ├── test_acl.py           # Access control (allow/deny) tests
+├── test_dns_refresh.py   # DNS refresh tests (uses dns_shim.c)
 ├── test_lb.py            # Load balancing feature tests (YAML only)
 ├── test_matrix.py        # Comprehensive matrix tests (1:1 architecture)
 ├── test_stress.py        # Randomized stress tests (1:1 architecture)

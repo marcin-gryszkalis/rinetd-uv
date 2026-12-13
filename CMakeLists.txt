@@ -68,6 +68,7 @@ set(RINETD_SOURCES
     src/parse.c
     src/match.c
     src/net.c
+    src/dns_refresh.c
     src/buffer_pool.c
     src/loadbalancer.c
     src/affinity.c
@@ -82,6 +83,7 @@ set(RINETD_HEADERS
     src/parse.h
     src/match.h
     src/net.h
+    src/dns_refresh.h
     src/buffer_pool.h
     src/loadbalancer.h
     src/affinity.h

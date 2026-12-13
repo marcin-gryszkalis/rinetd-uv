@@ -44,6 +44,7 @@
 #include "parse.h"
 #include "buffer_pool.h"
 #include "loadbalancer.h"
+#include "dns_refresh.h"
 #include "affinity.h"
 #include "yaml_config.h"
 #include "stats.h"
@@ -264,6 +265,7 @@ int main(int argc, char *argv[])
     /* Start libuv event handling for all servers */
     for (int i = 0; i < seTotal; ++i)
         startServerListening(&seInfo[i]);
+    dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
 
     logInfo("starting redirections...\n");
 
@@ -318,6 +320,10 @@ static void cleanup_yaml_rules(void)
 
 static void clearConfiguration(void)
 {
+    /* YAML backend refresh: stop timers and orphan pending lookups before the
+       rules and backends they update are freed below. */
+    dns_refresh_stop_yaml();
+
     /* Close UDP connections (they hold server pointers for hash/LRU cleanup).
      * TCP connections survive reload -- they already have cached log info and
      * don't reference server for data forwarding. */
@@ -337,6 +343,10 @@ static void clearConfiguration(void)
     int any_handles_to_close = 0;
     for (int i = 0; i < seTotal; ++i) {
         ServerInfo *srv = &seInfo[i];
+
+        /* Orphan a pending lookup now: seInfo may be freed without any close
+           callback when no handle was initialized. */
+        dns_query_detach(&srv->dns_query);
 
         /* Close DNS refresh timer if initialized */
         if (srv->dns_timer_initialized && !srv->dns_timer_closing) {
@@ -411,6 +421,7 @@ static void clearConfiguration(void)
             /* Start new servers listening */
             for (int i = 0; i < seTotal; ++i)
                 startServerListening(&seInfo[i]);
+            dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
             /* Update stats and restart timers */
             stats_on_config_reload();
             stats_restart_timers_if_needed();
@@ -747,7 +758,7 @@ void addServer(char *bindAddress, char *bindPort, int bindProtocol,
         .dns_timer_initialized = 0,
         .dns_timer_closing = 0,
         .consecutive_failures = 0,
-        .dns_req = NULL,
+        .dns_query = NULL,
         .toHost_saved = strdup(connectAddress),
         .toPort_saved = strdup(connectPort),
         .toProtocol_saved = connectProtocol,
@@ -1215,6 +1226,7 @@ static void check_all_servers_closed(void)
             /* Start new servers listening */
             for (int i = 0; i < seTotal; ++i)
                 startServerListening(&seInfo[i]);
+            dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
             /* Update stats and restart timers */
             stats_on_config_reload();
             stats_restart_timers_if_needed();
@@ -1258,11 +1270,9 @@ static void server_handle_close_cb(uv_handle_t *handle)
         uv_close((uv_handle_t*)&srv->dns_refresh_timer, dns_timer_close_cb);
     }
 
-    /* Cancel pending DNS request */
-    if (srv->dns_req != NULL) {
-        uv_cancel((uv_req_t*)srv->dns_req);
-        srv->dns_req = NULL;
-    }
+    /* A lookup still in flight must not write into this ServerInfo, which is
+       freed with seInfo once all handles are closed (SAST-2026-12 H6). */
+    dns_query_detach(&srv->dns_query);
 
     /* Free saved DNS data */
     free(srv->toHost_saved);
@@ -3188,21 +3198,6 @@ RETSIGTYPE quit(int s)
     /* Close all server listeners (stops accepting new connections) */
     clearConfiguration();
 
-    /* Close backend DNS refresh timers (keeps loop alive if not closed) */
-    if (usingYamlConfig && yamlRules) {
-        for (int r = 0; r < yamlRulesCount; r++) {
-            RuleInfo *rule = &yamlRules[r];
-            for (int b = 0; b < rule->backend_count; b++) {
-                BackendInfo *backend = &rule->backends[b];
-                if (backend->dns_timer_initialized && !backend->dns_timer_closing) {
-                    backend->dns_timer_closing = 1;
-                    uv_timer_stop(&backend->dns_timer);
-                    uv_close((uv_handle_t*)&backend->dns_timer, NULL);
-                }
-            }
-        }
-    }
-
     /* Close all active connection handles (iterate carefully as list may be modified) */
     ConnectionInfo *cnx = connectionListHead;
     while (cnx) {
@@ -3374,6 +3369,7 @@ void initializeFromYamlRules(void)
                 rule->backend_count,
                 lb_algorithm_name(rule->algorithm));
     }
+
 }
 
 static char const *findConfigFile(void)

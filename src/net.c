@@ -15,6 +15,7 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include "net.h"
+#include "dns_refresh.h"
 #include "rinetd.h"
 #include "log.h"
 
@@ -133,12 +134,12 @@ const char *format_addr_ip(struct addrinfo *ai, char *buf, size_t buflen)
     return buf;
 }
 
-/* Callback for async DNS resolution */
-void dns_refresh_cb(uv_getaddrinfo_t *req, int status, struct addrinfo *res)
+/* Result of a legacy rule's DNS refresh. Runs only while the rule still owns
+   the query: server_handle_close_cb() and clearConfiguration() detach it
+   before the ServerInfo is freed (SAST-2026-12 H6). */
+static void dns_refresh_done(void *owner, int status, struct addrinfo *res)
 {
-    ServerInfo *srv = (ServerInfo *)req->data;
-    free(req);
-    srv->dns_req = NULL;
+    ServerInfo *srv = (ServerInfo *)owner;
 
     if (status < 0) {
         logError("DNS refresh failed for %s: %s\n", srv->toHost, uv_strerror(status));
@@ -165,7 +166,7 @@ void dns_refresh_cb(uv_getaddrinfo_t *req, int status, struct addrinfo *res)
 }
 
 /* Check if a string is an IP address (IPv4 or IPv6) */
-static int isIpAddress(const char *str)
+int isIpAddress(const char *str)
 {
     if (!str) return 0;
 
@@ -222,35 +223,12 @@ int shouldEnableDnsRefresh(ServerInfo *srv)
 /* Start async DNS resolution for a server */
 int startAsyncDnsResolution(ServerInfo *srv)
 {
-    if (srv->dns_req != NULL) {
+    if (srv->dns_query != NULL) {
         logDebug("DNS refresh already in progress for %s\n", srv->toHost);
         return 0;
     }
-
-    uv_getaddrinfo_t *req = malloc(sizeof(uv_getaddrinfo_t));
-    if (!req) {
-        logError("malloc failed for DNS refresh request\n");
-        return -1;
-    }
-
-    req->data = srv;
-    srv->dns_req = req;
-
-    struct addrinfo hints = {
-        .ai_family = AF_UNSPEC,
-        .ai_protocol = srv->toProtocol_saved,
-        .ai_socktype = srv->toProtocol_saved == IPPROTO_UDP ? SOCK_DGRAM : SOCK_STREAM,
-        .ai_flags = AI_PASSIVE,
-    };
-
-    int ret = uv_getaddrinfo(main_loop, req, dns_refresh_cb, srv->toHost_saved, srv->toPort_saved, &hints);
-    if (ret != 0) {
-        logError("uv_getaddrinfo failed for %s: %s\n", srv->toHost, uv_strerror(ret));
-        free(req);
-        srv->dns_req = NULL;
-        return -1;
-    }
-    return 0;
+    return dns_query_start(&srv->dns_query, srv, dns_refresh_done, srv->toHost_saved, srv->toPort_saved,
+                           srv->toProtocol_saved);
 }
 
 /* Check if address is a Unix domain socket path (starts with "unix:") */

@@ -463,19 +463,24 @@ Per\-rule overrides:
 0.0.0.0 8081/tcp backend2.example.com 80 [dns\-refresh=0]
 .EE
 .PP
-\f[B]YAML format:\f[R]
+\f[B]YAML format\f[R] (per backend, or per rule as the default for its
+backends):
 .IP
 .EX
 rules\f[B]:\f[R]
   \f[B]\- \f[R]name\f[B]:\f[R] web\-forward
     bind\f[B]:\f[R] \(dq0.0.0.0:8080/tcp\(dq
+    dns_refresh\f[B]:\f[R] 120              # default for the backends of this rule
     connect\f[B]:\f[R]
       \f[B]\- \f[R]dest\f[B]:\f[R] \(dqbackend.example.com:80\(dq
-        dns_refresh\f[B]:\f[R] 300
+        dns_refresh\f[B]:\f[R] 300          # this backend\f[B]: \f[R]overrides the rule value
+      \f[B]\- \f[R]dest\f[B]:\f[R] \(dqbackup.example.com:80\(dq   \f[I]# uses the rule value (120)\f[R]
 .EE
 .PP
+In YAML the interval of a backend is its own \f[CR]dns_refresh\f[R],
+else the rule\(cqs \f[CR]dns_refresh\f[R], else the global one.
 Setting \f[CR]dns\-refresh=0\f[R] / \f[CR]dns_refresh: 0\f[R] disables
-periodic DNS refresh for that rule/backend.
+DNS refresh (periodic and failure\-triggered) for that rule/backend.
 .PP
 \f[B]Behavior:\f[R]
 .IP \(bu 2
@@ -490,11 +495,18 @@ they close naturally.
 address.
 .IP \(bu 2
 \f[B]Failure\-triggered refresh:\f[R] After 3 consecutive connection
-failures to a backend, DNS is re\-resolved immediately (regardless of
-the timer interval).
+failures to a backend (YAML: when a backend reaches its
+\f[CR]health_threshold\f[R]), DNS is re\-resolved immediately
+(regardless of the timer interval).
+.IP \(bu 2
+\f[B]Failed lookups:\f[R] If re\-resolution fails, the current address
+is kept.
 .IP \(bu 2
 \f[B]SIGHUP compatibility:\f[R] Sending SIGHUP still forces immediate
 re\-resolution of all hostnames (existing behavior preserved).
+A reload does not wait for a refresh in progress (its late result is
+discarded); shutdown waits for it to finish, at most the resolver
+timeout.
 .IP \(bu 2
 \f[B]Multiple IPs:\f[R] In case DNS returns multiple addresses for given
 hostname \- the first one will be used; with random order in returned
@@ -1074,11 +1086,19 @@ backends named \f[CR]hostname[0]\f[R], \f[CR]hostname[1]\f[R], etc.,
 each pointing to one IP address (filtered by protocol) \- If disabled:
 only the first resolved IP is used (legacy behavior)
 .PP
-\f[B]Dynamic updates:\f[R] When DNS refresh occurs and the resolved IPs
-change: \- New IPs are automatically added as new backends \- IPs no
-longer in DNS are gracefully removed (backends marked unhealthy,
-connections drained) \- Changes are logged with \f[CR][INFO]\f[R]
-messages
+\f[B]Dynamic updates (YAML):\f[R] When DNS refresh occurs and the
+resolved IPs change: \- IPs no longer in DNS are removed: their backend
+gets no new connections, existing connections drain (the status file
+shows it with \f[CR]\(dqdns_removed\(dq: true\f[R]).
+Unlike an unhealthy backend, a removed one is never used as a fail\-open
+fallback.
+\- New IPs take over a removed backend that has no connections left, or
+are added as new backends (up to 100 backends per rule) \- An answer
+without any address passing the protocol filter (or a failed lookup)
+keeps the current backends \- Changes are logged with \f[CR][INFO]\f[R]
+messages \- Whether a name is expanded is decided when the configuration
+is loaded: a name that resolved to a single address stays a single
+backend (following the first address) until the next reload
 .PP
 \f[B]Example log output:\f[R]
 .IP
@@ -1086,8 +1106,9 @@ messages
 [INFO] DNS for web.example.com resolved to 4 IPs (2 after IPv4 filter), expanding to separate backends
 [INFO]   Created implicit backend web.example.com[0] \-> 10.0.0.1
 [INFO]   Created implicit backend web.example.com[1] \-> 10.0.0.2
-[INFO] DNS refresh: adding implicit backend for new IP 10.0.0.3
 [INFO] DNS refresh: removing implicit backend web.example.com[1] \- IP 10.0.0.2 no longer in DNS
+[INFO] DNS refresh: implicit backend web.example.com[1] now points to new IP 10.0.0.3
+[INFO] DNS refresh: adding implicit backend web.example.com[2] \-> 10.0.0.4
 .EE
 .SS Listen Backlog
 The TCP/Unix socket listen backlog determines how many pending
@@ -1435,9 +1456,9 @@ T{
 T}@T{
 integer
 T}@T{
-global default
+rule\(cqs \f[CR]dns_refresh\f[R], else global
 T}@T{
-DNS refresh interval override
+DNS refresh interval in seconds (0 = disabled)
 T}
 T{
 \f[CR]src\f[R]
