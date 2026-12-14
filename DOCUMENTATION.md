@@ -989,6 +989,7 @@ Two rules with the same effective source ip/port and different destination ip/po
 - the `pidlogfile` option became `pid_file`
 - since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the `*` and `?` wildcards of the original **rinetd** are rejected at startup (see [Pattern Syntax](#pattern-syntax) for replacements)
 - since 3.0 a UDP backend must reply from the address and port it was sent to; replies from anywhere else are dropped (see [UDP Timeout](#udp-timeout))
+- since 3.0 UDP listeners do not use `SO_REUSEADDR`, so another process cannot take over their port; as a consequence two UDP rules cannot share a port when one of them listens on the wildcard address (e.g. `0.0.0.0` and `127.0.0.1` on the same port)
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.
 
 ## PERFORMANCE NOTES

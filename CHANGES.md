@@ -69,6 +69,11 @@
    - a session whose socket cannot be bound (configured source address) or connected is not opened; such a
      failure late in session setup also corrupted the session list used for LRU eviction
    - libuv 1.27 or newer is required
+ * **INCOMPATIBILITY** UDP listeners are bound without `SO_REUSEADDR` (SAST-2026-12 M6)
+   - with it, any local process that also set it could bind the same port, or a more specific address on it, and
+     receive the clients' datagrams instead of rinetd-uv
+   - two UDP rules on the same port where one listens on the wildcard address (e.g. `0.0.0.0:53` and
+     `127.0.0.1:53`), or on the same address and port, are no longer possible: the second bind fails at startup
  * connection log: a connection refused by the access rules names the forwarding rule as destination (port `0`)
    instead of the rule's first backend, which it never reached; characters that could break the log format
    are replaced with `_`

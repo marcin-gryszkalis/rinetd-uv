@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-13" />
+  <meta name="dcterms.date" content="2026-12-14" />
   <title>rinetd-uv - internet redirection server</title>
   <style>
     /* Default styles provided by pandoc.
@@ -98,7 +98,7 @@
 <body>
 <header id="title-block-header">
 <h1 class="title">rinetd-uv - internet redirection server</h1>
-<p class="date">2026-12-13</p>
+<p class="date">2026-12-14</p>
 </header>
 <nav id="TOC" role="doc-toc">
 <ul>
@@ -1469,6 +1469,11 @@ href="#pattern-syntax">Pattern Syntax</a> for replacements)</li>
 <li>since 3.0 a UDP backend must reply from the address and port it was
 sent to; replies from anywhere else are dropped (see <a
 href="#udp-timeout">UDP Timeout</a>)</li>
+<li>since 3.0 UDP listeners do not use <code>SO_REUSEADDR</code>, so
+another process cannot take over their port; as a consequence two UDP
+rules cannot share a port when one of them listens on the wildcard
+address (e.g. <code>0.0.0.0</code> and <code>127.0.0.1</code> on the
+same port)</li>
 <li>original rinetd mentioned possibility to proxy traffic between
 differen protocols (UDP &lt;-&gt; TCP), in <strong>rinetd-uv</strong>
 it’s not possible due to fundamental protocol incompatibilities. See
