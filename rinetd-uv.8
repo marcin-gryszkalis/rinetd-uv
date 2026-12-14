@@ -115,6 +115,12 @@ with an optional \f[CR]global\f[R] section (settings and global access
 rules), a \f[CR]rules\f[R] list (forwarding rules) and an optional
 \f[CR]include\f[R] list (more files with rules, see \f[B]Include\f[R]).
 .PP
+Values have length limits: keys 64 bytes, rule and backend names 256,
+host names 255, ports 32, file names (\f[CR]log_file\f[R],
+\f[CR]pid_file\f[R], \f[CR]status.file\f[R]) 4096, Unix socket paths see
+\f[B]Unix Domain Sockets\f[R].
+A longer value is a configuration error; it is never shortened.
+.PP
 \f[B]Migrating from versions before 3.0.\f[R] The line\-based format of
 the original \f[B]rinetd\f[R] (\f[CR]/etc/rinetd\-uv.conf\f[R]) is no
 longer supported: \f[B]rinetd\-uv\f[R] refuses to start with a
@@ -269,13 +275,17 @@ Use \f[CR]mode: \(dq0660\(dq\f[R] to set explicit permissions.
 network namespace \- use with caution.
 The \f[CR]mode\f[R] option has no effect on abstract sockets.
 .IP "3." 3
-\f[B]Socket cleanup\f[R]: Filesystem sockets are automatically removed
-on shutdown and before bind.
+\f[B]Socket cleanup\f[R]: Filesystem sockets are removed before bind,
+and on shutdown or reload if \f[B]rinetd\-uv\f[R] created them (not
+after a failed bind, when the path may belong to another program).
 .PP
 \f[B]Limitations:\f[R]
 .IP \(bu 2
-Maximum socket path length varies by system (Linux: 107, BSD: 103, some
-other systems: 91)
+Maximum socket path length varies by system (Linux: 107 bytes, BSD: 103,
+some other systems: 91); an abstract name may be as long (107 bytes
+after \f[CR]\(at\f[R] on Linux).
+A longer path is a configuration error \- it is never shortened, which
+would bind or connect to a different socket
 .IP \(bu 2
 Unix sockets only support stream mode (SOCK_STREAM); datagram mode
 (SOCK_DGRAM) or SCTP (SOCK_SEQPACKET) is not supported
@@ -456,8 +466,8 @@ clients can connect.
 Patterns are compiled when the configuration is loaded and matched
 against the client\(cqs IP address.
 An invalid pattern is a configuration error: \f[B]rinetd\-uv\f[R]
-refuses to start (or exits on reload) instead of running with a rule
-that can never match.
+refuses to start (or keeps the current configuration on reload) instead
+of running with a rule that can never match.
 .PP
 \f[B]Important:\f[R] Host names are \f[B]NOT\f[R] permitted in allow and
 deny rules.
@@ -1500,6 +1510,22 @@ rules\f[B]:\f[R]
 .SS REINITIALIZING RINETD\-UV
 The SIGHUP signal can be used to cause \f[B]rinetd\-uv\f[R] to reload
 its configuration file.
+.PP
+The new configuration is read, its host names are resolved and its
+access rules are checked while the current one keeps running.
+If anything is wrong \- a syntax error, an unknown option, a missing
+included file, a host name that does not resolve, access rules that
+admit nobody \- the whole file is rejected: \f[B]rinetd\-uv\f[R] logs
+\f[CR]configuration not reloaded\f[R] with the reason and goes on with
+the current configuration.
+Only a configuration that passed these checks replaces the running one.
+.PP
+The listeners are then closed and opened again.
+A listener that cannot be opened (its address is in use by another
+program, or no longer exists on the host) is logged with
+\f[CR]could not be started\f[R] and stays down until the next reload;
+the other rules work.
+At startup the same failure stops \f[B]rinetd\-uv\f[R].
 .PP
 \f[B]TCP connections\f[R] are not interrupted \(em existing connections
 continue using cached routing information until they close naturally.

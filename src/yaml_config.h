@@ -43,10 +43,17 @@ struct _yaml_config {
     int dns_multi_ip_expand;    /* Enable DNS multi-IP expansion to backends */
     DnsProtoFilter dns_multi_ip_proto;  /* Protocol filter: ipv4, ipv6, or any */
 
-    /* Global access rules (prepended to allRules before per-rule rules) */
+    /* Global access rules, collected while parsing and moved to the front of acl at the end */
     Rule *global_rules;
     int global_rules_count;
     int global_rules_capacity;
+
+    /* All access rules: the global ones first (acl_global_count), then one slice per rule
+       (RuleInfo.rulesStart/rulesCount). They become allRules only when the configuration is
+       installed, so a configuration can be loaded and checked without touching the running one. */
+    Rule *acl;
+    int acl_count;
+    int acl_global_count;
 
     /* Rules */
     RuleInfo *rules;
@@ -58,7 +65,7 @@ struct _yaml_config {
 /* 1 for a pre-3.0 legacy file name (*.conf), which is no longer supported */
 int yaml_config_is_legacy_file(const char *filename);
 
-/* Parse a YAML configuration file
+/* Parse a YAML configuration file, resolve its addresses and check it. Changes no global state.
  * Returns: YamlConfig structure on success, NULL on error
  * Caller must call yaml_config_free() when done */
 YamlConfig *yaml_config_parse(const char *filename);

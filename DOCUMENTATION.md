@@ -96,6 +96,8 @@ docker run \
 
 The configuration is a YAML file (`.yaml` / `.yml`) with an optional `global` section (settings and global access rules), a `rules` list (forwarding rules) and an optional `include` list (more files with rules, see **Include**).
 
+Values have length limits: keys 64 bytes, rule and backend names 256, host names 255, ports 32, file names (`log_file`, `pid_file`, `status.file`) 4096, Unix socket paths see **Unix Domain Sockets**. A longer value is a configuration error; it is never shortened.
+
 **Migrating from versions before 3.0.** The line-based format of the original **rinetd** (`/etc/rinetd-uv.conf`) is no longer supported: **rinetd-uv** refuses to start with a `.conf` file and names the conversion tool. Convert the file with:
 
 ```bash
@@ -202,11 +204,11 @@ rules:
 
 1. **Filesystem permissions**: By default, the socket file permissions are determined by the process umask. Use `mode: "0660"` to set explicit permissions.
 2. **Abstract sockets**: Accessible by any process in the same network namespace - use with caution. The `mode` option has no effect on abstract sockets.
-3. **Socket cleanup**: Filesystem sockets are automatically removed on shutdown and before bind.
+3. **Socket cleanup**: Filesystem sockets are removed before bind, and on shutdown or reload if **rinetd-uv** created them (not after a failed bind, when the path may belong to another program).
 
 **Limitations:**
 
-- Maximum socket path length varies by system (Linux: 107, BSD: 103, some other systems: 91)
+- Maximum socket path length varies by system (Linux: 107 bytes, BSD: 103, some other systems: 91); an abstract name may be as long (107 bytes after `@` on Linux). A longer path is a configuration error - it is never shortened, which would bind or connect to a different socket
 - Unix sockets only support stream mode (SOCK_STREAM); datagram mode (SOCK_DGRAM) or SCTP (SOCK_SEQPACKET) is not supported
 - UDP forwarding cannot use Unix sockets
 - Abstract namespace sockets are Linux-specific and not portable
@@ -328,7 +330,7 @@ rules:
 
 ### Access Rules
 
-Configuration files can contain allow and deny rules to control which clients can connect. Patterns are compiled when the configuration is loaded and matched against the client's IP address. An invalid pattern is a configuration error: **rinetd-uv** refuses to start (or exits on reload) instead of running with a rule that can never match.
+Configuration files can contain allow and deny rules to control which clients can connect. Patterns are compiled when the configuration is loaded and matched against the client's IP address. An invalid pattern is a configuration error: **rinetd-uv** refuses to start (or keeps the current configuration on reload) instead of running with a rule that can never match.
 
 **Important:** Host names are **NOT** permitted in allow and deny rules.
 
@@ -955,6 +957,10 @@ rules:
 ## REINITIALIZING RINETD-UV
 
 The SIGHUP signal can be used to cause **rinetd-uv** to reload its configuration file.
+
+The new configuration is read, its host names are resolved and its access rules are checked while the current one keeps running. If anything is wrong - a syntax error, an unknown option, a missing included file, a host name that does not resolve, access rules that admit nobody - the whole file is rejected: **rinetd-uv** logs `configuration not reloaded` with the reason and goes on with the current configuration. Only a configuration that passed these checks replaces the running one.
+
+The listeners are then closed and opened again. A listener that cannot be opened (its address is in use by another program, or no longer exists on the host) is logged with `could not be started` and stays down until the next reload; the other rules work. At startup the same failure stops **rinetd-uv**.
 
 **TCP connections** are not interrupted — existing connections continue using cached routing information until they close naturally.
 

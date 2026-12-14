@@ -198,6 +198,7 @@ struct _server_info {
     /* Unix domain socket paths (NULL if not Unix socket) */
     char *fromUnixPath;     /* Bind path */
     int fromIsAbstract;     /* 1 if abstract namespace (Linux-only) */
+    int socketFileCreated;  /* our bind created fromUnixPath: unlink it on close, and only then */
     mode_t socketMode;      /* File mode for Unix socket (0 = use default) */
 
     /* In ASCII, for logging purposes */

@@ -280,6 +280,18 @@ Tests for configuration reload via SIGHUP signal.
 
 **Marker:** `@pytest.mark.reload`
 
+### test_config_reload.py - Rejected Reload Tests
+
+SIGHUP with a configuration that cannot be used: the running configuration must stay (SAST-2026-12 M4). Each test owns its YAML file, rewrites it and waits for the log line that ends the reload.
+
+| Test | Description |
+|------|-------------|
+| `test_rejected_reload_keeps_current_configuration` | Syntax error, unresolvable backend, access rules that admit nobody, missing include, overlong name: rejected, the old rule keeps forwarding, nothing new is installed; a good file afterwards is |
+| `test_listener_that_cannot_bind_stays_down_others_run` | A new rule's port is taken: that listener stays down, the others work; the next reload starts it |
+| `test_rejected_reload_then_shutdown` | SIGTERM after a rejected reload exits normally |
+
+**Marker:** `@pytest.mark.reload`
+
 ### test_error_handling.py - Error Recovery Tests
 
 Tests for error conditions and recovery scenarios.
@@ -308,6 +320,7 @@ Comprehensive tests for YAML configuration parsing, validation, and error handli
 | `TestInvalidCombinations` | Invalid combinations (UDP+Unix, mixed protocols, duplicate names) |
 | `TestValidConfigurations` | Valid YAML configs that should parse successfully |
 | `TestEdgeCases` | Edge cases and boundary conditions |
+| `TestLengthLimits` | Overlong Unix socket paths, host and rule names, keys are rejected, never truncated; the longest abstract name works |
 
 **Key Tests:**
 

@@ -15,8 +15,8 @@ AC_PROG_INSTALL
 AC_CHECK_LIB(ws2_32, main, [LIBS="${LIBS} -lws2_32"])
 
 # Check for libuv (required for event loop)
-PKG_CHECK_MODULES([LIBUV], [libuv >= 1.27], [], [
-    AC_MSG_ERROR([libuv >= 1.27 not found. Install with: apt-get install libuv1-dev (Debian/Ubuntu) or brew install libuv (macOS)])
+PKG_CHECK_MODULES([LIBUV], [libuv >= 1.46], [], [
+    AC_MSG_ERROR([libuv >= 1.46 not found. Install with: apt-get install libuv1-dev (Debian/Ubuntu) or brew install libuv (macOS)])
 ])
 AC_SUBST([LIBUV_CFLAGS])
 AC_SUBST([LIBUV_LIBS])

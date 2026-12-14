@@ -238,6 +238,11 @@ Produce a short help message and exit.
 (settings and global access rules), a <code>rules</code> list
 (forwarding rules) and an optional <code>include</code> list (more files
 with rules, see <strong>Include</strong>).</p>
+<p>Values have length limits: keys 64 bytes, rule and backend names 256,
+host names 255, ports 32, file names (<code>log_file</code>,
+<code>pid_file</code>, <code>status.file</code>) 4096, Unix socket paths
+see <strong>Unix Domain Sockets</strong>. A longer value is a
+configuration error; it is never shortened.</p>
 <p><strong>Migrating from versions before 3.0.</strong> The line-based
 format of the original <strong>rinetd</strong>
 (<code>/etc/rinetd-uv.conf</code>) is no longer supported:
@@ -357,13 +362,18 @@ permissions are determined by the process umask. Use
 <li><strong>Abstract sockets</strong>: Accessible by any process in the
 same network namespace - use with caution. The <code>mode</code> option
 has no effect on abstract sockets.</li>
-<li><strong>Socket cleanup</strong>: Filesystem sockets are
-automatically removed on shutdown and before bind.</li>
+<li><strong>Socket cleanup</strong>: Filesystem sockets are removed
+before bind, and on shutdown or reload if <strong>rinetd-uv</strong>
+created them (not after a failed bind, when the path may belong to
+another program).</li>
 </ol>
 <p><strong>Limitations:</strong></p>
 <ul>
-<li>Maximum socket path length varies by system (Linux: 107, BSD: 103,
-some other systems: 91)</li>
+<li>Maximum socket path length varies by system (Linux: 107 bytes, BSD:
+103, some other systems: 91); an abstract name may be as long (107 bytes
+after <code>@</code> on Linux). A longer path is a configuration error -
+it is never shortened, which would bind or connect to a different
+socket</li>
 <li>Unix sockets only support stream mode (SOCK_STREAM); datagram mode
 (SOCK_DGRAM) or SCTP (SOCK_SEQPACKET) is not supported</li>
 <li>UDP forwarding cannot use Unix sockets</li>
@@ -508,8 +518,8 @@ class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb17-1"><a href=
 clients can connect. Patterns are compiled when the configuration is
 loaded and matched against the client’s IP address. An invalid pattern
 is a configuration error: <strong>rinetd-uv</strong> refuses to start
-(or exits on reload) instead of running with a rule that can never
-match.</p>
+(or keeps the current configuration on reload) instead of running with a
+rule that can never match.</p>
 <p><strong>Important:</strong> Host names are <strong>NOT</strong>
 permitted in allow and deny rules.</p>
 <h4 id="pattern-syntax">Pattern Syntax</h4>
@@ -1414,6 +1424,19 @@ class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb32-1"><a href=
 <h2 id="reinitializing-rinetd-uv">REINITIALIZING RINETD-UV</h2>
 <p>The SIGHUP signal can be used to cause <strong>rinetd-uv</strong> to
 reload its configuration file.</p>
+<p>The new configuration is read, its host names are resolved and its
+access rules are checked while the current one keeps running. If
+anything is wrong - a syntax error, an unknown option, a missing
+included file, a host name that does not resolve, access rules that
+admit nobody - the whole file is rejected: <strong>rinetd-uv</strong>
+logs <code>configuration not reloaded</code> with the reason and goes on
+with the current configuration. Only a configuration that passed these
+checks replaces the running one.</p>
+<p>The listeners are then closed and opened again. A listener that
+cannot be opened (its address is in use by another program, or no longer
+exists on the host) is logged with <code>could not be started</code> and
+stays down until the next reload; the other rules work. At startup the
+same failure stops <strong>rinetd-uv</strong>.</p>
 <p><strong>TCP connections</strong> are not interrupted — existing
 connections continue using cached routing information until they close
 naturally.</p>

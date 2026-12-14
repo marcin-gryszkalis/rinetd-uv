@@ -68,12 +68,31 @@
    - ICMP errors of the backend (port unreachable) are logged once per session; the session stays open
    - a session whose socket cannot be bound (configured source address) or connected is not opened; such a
      failure late in session setup also corrupted the session list used for LRU eviction
-   - libuv 1.27 or newer is required
  * **INCOMPATIBILITY** UDP listeners are bound without `SO_REUSEADDR` (SAST-2026-12 M6)
    - with it, any local process that also set it could bind the same port, or a more specific address on it, and
      receive the clients' datagrams instead of rinetd-uv
    - two UDP rules on the same port where one listens on the wildcard address (e.g. `0.0.0.0:53` and
      `127.0.0.1:53`), or on the same address and port, are no longer possible: the second bind fails at startup
+ * a reload (SIGHUP) no longer takes the service down when the new configuration is wrong (SAST-2026-12 M4)
+   - the file is read, resolved and checked (YAML, includes, host names, access rules) while the current
+     configuration keeps running; on any error it is rejected as a whole and the current one stays, logged as
+     `configuration not reloaded`; previously the daemon exited, dropping all connections
+   - a listener that cannot be opened after the switch (address in use or gone) is logged and stays down until
+     the next reload, the other rules keep working; at startup this still stops the daemon
+   - a Unix socket file is removed on close only if rinetd-uv created it, not after a failed bind
+   - `log_common` removed from the configuration is switched off by the reload (it stayed on until a restart)
+ * **INCOMPATIBILITY** configuration values longer than their limit are an error instead of being truncated
+   (SAST-2026-12 I8): keys (64 bytes), rule and backend names (256), host names (255), ports (32), file names (4096)
+ * Unix socket paths are length-checked for every listener and backend (SAST-2026-12 M1)
+   - a long abstract name (`unix:@…`) overflowed a stack buffer: as backend on every accepted connection, as
+     listener at startup
+   - a filesystem path that does not fit the socket address (107 bytes on Linux) was bound or connected to in
+     shortened form; it is now a configuration error; abstract names may use the full 107 bytes
+ * multi-IP backend expansion: an out-of-memory condition freed memory of the template backend twice and the
+   "too many backends" path leaked; a backend that cannot be created now fails the load instead of leaving a
+   shorter backend list - also when a name expands to more than 100 backends for a rule (SAST-2026-12 L7)
+ * libuv 1.46 or newer is required (`uv_pipe_bind2()`, `UV_PIPE_NO_TRUNCATE`; the build checked for an older
+   version)
  * connection log: a connection refused by the access rules names the forwarding rule as destination (port `0`)
    instead of the rule's first backend, which it never reached; characters that could break the log format
    are replaced with `_`

@@ -100,6 +100,8 @@ static int conf_file_explicit = 0;  /* Set to 1 if -c was used */
 
 static int forked = 0;
 static int config_reload_pending = 0;
+static YamlConfig *pendingConfig = NULL;   /* loaded by hup(), installed by finishReload() */
+static int listeners_closing = 0;          /* clearConfiguration() is closing the listeners */
 
 static void handleClose(ConnectionInfo *cnx, Socket *socket, Socket *other_socket);
 static ConnectionInfo *allocateConnection(void);
@@ -118,7 +120,9 @@ static void cleanup_yaml_rules(void);
 static int readArgs(int argc, char **argv, RinetdOptions *options);
 static char const *findConfigFile(void);
 static void clearConfiguration(void);
-static void readConfiguration(char const *file);
+static YamlConfig *loadConfiguration(char const *file);
+static void installConfiguration(YamlConfig *config);
+static void finishReload(void);
 
 static void registerPID(char const *pid_file_name);
 
@@ -130,7 +134,7 @@ static RETSIGTYPE quit(int s);
 
 /* libuv functions */
 static void signal_cb(uv_signal_t *handle, int signum);
-static void startServerListening(ServerInfo *srv);
+static int startServerListening(ServerInfo *srv);
 static void server_handle_close_cb(uv_handle_t *handle);
 static void check_all_servers_closed(void);
 
@@ -179,7 +183,10 @@ int main(int argc, char *argv[])
 #endif
     }
 
-    readConfiguration(options.conf_file);
+    YamlConfig *config = loadConfiguration(options.conf_file);
+    if (!config)
+        exit(1);
+    installConfiguration(config);
     initializeFromYamlRules();
 
     if (pidFileName || !options.foreground)
@@ -255,7 +262,8 @@ int main(int argc, char *argv[])
 
     /* Start libuv event handling for all servers */
     for (int i = 0; i < seTotal; ++i)
-        startServerListening(&seInfo[i]);
+        if (startServerListening(&seInfo[i]) != 0)
+            exit(1);
     dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
 
     logInfo("starting redirections...\n");
@@ -337,6 +345,9 @@ static void clearConfiguration(void)
 
         if (srv->handle_initialized) {
             any_handles_to_close = 1;
+            /* A listener that failed to start on the last reload is closing already */
+            if (uv_is_closing((uv_handle_t*)&srv->uv_handle))
+                continue;
             /* Stop listening/recv before closing */
             if (srv->handle_type == UV_TCP) {
                 /* TCP: close the handle (this stops accepting) */
@@ -361,47 +372,19 @@ static void clearConfiguration(void)
             free(srv->fromUnixPath);
         }
     }
-    /* If no handles to close, free seInfo immediately */
-    if (!any_handles_to_close) {
+    /* Listeners close asynchronously: after the last one check_all_servers_closed() frees seInfo
+       and finishes a pending reload. Without any, both happen here - the reload only after the
+       old rules below are freed, as initializeFromYamlRules() reuses the globals. */
+    int reload_now = 0;
+    if (any_handles_to_close)
+        listeners_closing = 1;
+    else {
         free(seInfo);
         seInfo = NULL;
         seTotal = 0;
-
-        /* If config reload is pending, reload now (no async handles to wait for) */
-        if (config_reload_pending) {
-            config_reload_pending = 0;
-            /* Free OLD config data before loading the new one.
-             * In the async path this cleanup runs unconditionally below (after
-             * the handles finish closing), but here readConfiguration() is called
-             * immediately.  If we left the cleanup for later it would run after
-             * initializeFromYamlRules() has already installed pointers from
-             * yamlRules into seInfo, causing a use-after-free. */
-            for (int i = 0; i < allRulesCount; ++i)
-                free(allRules[i].pattern);
-            free(allRules);
-            allRules = NULL;
-            allRulesCount = globalRulesCount = 0;
-            cleanup_yaml_rules();
-            free(logFileName);
-            logFileName = NULL;
-            free(pidFileName);
-            pidFileName = NULL;
-            readConfiguration(options.conf_file);
-            initializeFromYamlRules();
-            /* Update buffer pool config (stale buffers handled on return) */
-            buffer_pool_update_config(bufferSize, poolMinFree, poolMaxFree, poolTrimDelay);
-            /* Start new servers listening */
-            for (int i = 0; i < seTotal; ++i)
-                startServerListening(&seInfo[i]);
-            dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
-            /* Update stats and restart timers */
-            stats_on_config_reload();
-            stats_restart_timers_if_needed();
-            logInfo("configuration reloaded, %d server(s) listening\n", seTotal);
-            return;
-        }
+        reload_now = config_reload_pending;
     }
-    /* Otherwise, seInfo will be freed in server_handle_close_cb after all handles close */
+
     /* Forget existing rules. */
     for (int i = 0; i < allRulesCount; ++i)
         free(allRules[i].pattern);
@@ -418,6 +401,37 @@ static void clearConfiguration(void)
     logFileName = NULL;
     free(pidFileName);
     pidFileName = NULL;
+
+    if (reload_now)
+        finishReload();
+}
+
+/* Second half of a reload, once the old listeners are closed: install the configuration hup()
+   has loaded and checked, and start it. A listener that cannot be started (address in use or
+   gone) is logged and left down until the next reload; the others keep serving. */
+static void finishReload(void)
+{
+    YamlConfig *config = pendingConfig;
+    pendingConfig = NULL;
+    config_reload_pending = 0;
+
+    installConfiguration(config);
+    initializeFromYamlRules();
+    /* Update buffer pool config (stale buffers handled on return) */
+    buffer_pool_update_config(bufferSize, poolMinFree, poolMaxFree, poolTrimDelay);
+    int failed = 0;
+    for (int i = 0; i < seTotal; ++i)
+        if (startServerListening(&seInfo[i]) != 0)
+            failed++;
+    dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
+    /* Update stats and restart timers */
+    stats_on_config_reload();
+    stats_restart_timers_if_needed();
+    if (failed)
+        logError("configuration reloaded, but %d of %d listener(s) could not be started (see above) and stay down "
+                 "until the next reload\n", failed, seTotal);
+    else
+        logInfo("configuration reloaded, %d server(s) listening\n", seTotal);
 }
 
 /* Load-time analysis of allow/deny rules.
@@ -431,30 +445,32 @@ static void clearConfiguration(void)
 
 typedef struct {
     char const *scope;          /* "global access rules", "rule 'web'" */
-    int start, count;           /* slice of allRules; the global scope is [0, globalRulesCount) */
+    Rule const *rules;          /* the configuration's access rules, global ones first */
+    int globalCount;            /* the global scope is [0, globalCount) */
+    int start, count;           /* this scope's slice of rules */
     int global;
-    AddrPattern const **deny;   /* scratch, allRulesCount entries */
-    AddrPattern const **limit;  /* scratch, allRulesCount entries */
+    AddrPattern const **deny;   /* scratch, one entry per rule */
+    AddrPattern const **limit;  /* scratch, one entry per rule */
 } AclScope;
 
-static size_t collectAclPatterns(int start, int count, ruleType type, AddrPattern const **out, size_t n)
+static size_t collectAclPatterns(Rule const *rules, int start, int count, ruleType type, AddrPattern const **out, size_t n)
 {
     for (int i = start; i < start + count; ++i)
-        if (allRules[i].type == type)
-            out[n++] = &allRules[i].matcher;
+        if (rules[i].type == type)
+            out[n++] = &rules[i].matcher;
     return n;
 }
 
 /* Index of another rule of the same type in [start, start + count) that makes
    rule i redundant, or -1. Of two identical rules the later one is redundant. */
-static int findCoveringRule(int start, int count, int i)
+static int findCoveringRule(Rule const *rules, int start, int count, int i)
 {
     for (int j = start; j < start + count; ++j) {
-        if (j == i || allRules[j].type != allRules[i].type)
+        if (j == i || rules[j].type != rules[i].type)
             continue;
-        if (!addr_pattern_contains(&allRules[j].matcher, &allRules[i].matcher))
+        if (!addr_pattern_contains(&rules[j].matcher, &rules[i].matcher))
             continue;
-        if (addr_pattern_contains(&allRules[i].matcher, &allRules[j].matcher) && j > i)
+        if (addr_pattern_contains(&rules[i].matcher, &rules[j].matcher) && j > i)
             continue;
         return j;
     }
@@ -465,16 +481,16 @@ static int aclAllowShadowed(AclScope const *s, int i)
 {
     size_t nd = 0, nl = 0;
     if (!s->global) {
-        nd = collectAclPatterns(0, globalRulesCount, denyRule, s->deny, nd);
-        nl = collectAclPatterns(0, globalRulesCount, allowRule, s->limit, nl);
+        nd = collectAclPatterns(s->rules, 0, s->globalCount, denyRule, s->deny, nd);
+        nl = collectAclPatterns(s->rules, 0, s->globalCount, allowRule, s->limit, nl);
     }
-    nd = collectAclPatterns(s->start, s->count, denyRule, s->deny, nd);
-    return addr_pattern_shadowed(&allRules[i].matcher, s->deny, nd, s->limit, nl);
+    nd = collectAclPatterns(s->rules, s->start, s->count, denyRule, s->deny, nd);
+    return addr_pattern_shadowed(&s->rules[i].matcher, s->deny, nd, s->limit, nl);
 }
 
 static void reportShadowedAllow(AclScope const *s, int i, int fatal)
 {
-    Rule const *r = &allRules[i];
+    Rule const *r = &s->rules[i];
     char reason[300];
 
     snprintf(reason, sizeof(reason), "%s", s->global ? "the deny rules together cover every address it matches"
@@ -484,22 +500,22 @@ static void reportShadowedAllow(AclScope const *s, int i, int fatal)
         int global = (pass == 0);
         if (global && s->global)
             continue;
-        int from = global ? 0 : s->start, to = global ? globalRulesCount : s->start + s->count;
+        int from = global ? 0 : s->start, to = global ? s->globalCount : s->start + s->count;
         for (int j = from; j < to && !found; ++j) {
-            if (allRules[j].type == denyRule && addr_pattern_contains(&allRules[j].matcher, &r->matcher)) {
+            if (s->rules[j].type == denyRule && addr_pattern_contains(&s->rules[j].matcher, &r->matcher)) {
                 snprintf(reason, sizeof(reason), "it is overridden by %sdeny %s", global ? "global " : "",
-                    allRules[j].pattern);
+                    s->rules[j].pattern);
                 found = 1;
             }
         }
     }
     if (!found && !s->global) {
         int globalAllows = 0, outside = 1;
-        for (int j = 0; j < globalRulesCount; ++j) {
-            if (allRules[j].type != allowRule)
+        for (int j = 0; j < s->globalCount; ++j) {
+            if (s->rules[j].type != allowRule)
                 continue;
             ++globalAllows;
-            if (addr_pattern_overlaps(&allRules[j].matcher, &r->matcher))
+            if (addr_pattern_overlaps(&s->rules[j].matcher, &r->matcher))
                 outside = 0;
         }
         if (outside && globalAllows > 0)
@@ -518,29 +534,29 @@ static void reportShadowedAllow(AclScope const *s, int i, int fatal)
    are disjoint, so three that overlap pairwise share an address. */
 static int aclDenyReachable(AclScope const *s, int i)
 {
-    AddrPattern const *d = &allRules[i].matcher;
-    int needGlobal = !s->global && collectAclPatterns(0, globalRulesCount, allowRule, s->limit, 0) > 0;
+    AddrPattern const *d = &s->rules[i].matcher;
+    int needGlobal = !s->global && collectAclPatterns(s->rules, 0, s->globalCount, allowRule, s->limit, 0) > 0;
     int needScope = 0;
 
     for (int a = s->start; a < s->start + s->count; ++a) {
-        if (allRules[a].type != allowRule)
+        if (s->rules[a].type != allowRule)
             continue;
         needScope = 1;
-        if (!addr_pattern_overlaps(&allRules[a].matcher, d))
+        if (!addr_pattern_overlaps(&s->rules[a].matcher, d))
             continue;
         if (!needGlobal)
             return 1;
-        for (int g = 0; g < globalRulesCount; ++g)
-            if (allRules[g].type == allowRule && addr_pattern_overlaps(&allRules[g].matcher, d)
-                && addr_pattern_overlaps(&allRules[g].matcher, &allRules[a].matcher))
+        for (int g = 0; g < s->globalCount; ++g)
+            if (s->rules[g].type == allowRule && addr_pattern_overlaps(&s->rules[g].matcher, d)
+                && addr_pattern_overlaps(&s->rules[g].matcher, &s->rules[a].matcher))
                 return 1;
     }
     if (needScope)
         return 0;
     if (!needGlobal)
         return 1;
-    for (int g = 0; g < globalRulesCount; ++g)
-        if (allRules[g].type == allowRule && addr_pattern_overlaps(&allRules[g].matcher, d))
+    for (int g = 0; g < s->globalCount; ++g)
+        if (s->rules[g].type == allowRule && addr_pattern_overlaps(&s->rules[g].matcher, d))
             return 1;
     return 0;
 }
@@ -550,7 +566,7 @@ static int checkAclScope(AclScope const *s)
 {
     int allows = 0, alive = 0;
     for (int i = s->start; i < s->start + s->count; ++i) {
-        if (allRules[i].type != allowRule)
+        if (s->rules[i].type != allowRule)
             continue;
         ++allows;
         if (!aclAllowShadowed(s, i))
@@ -559,30 +575,30 @@ static int checkAclScope(AclScope const *s)
     int fatal = allows > 0 && alive == 0;
 
     for (int i = s->start; i < s->start + s->count; ++i) {
-        Rule const *r = &allRules[i];
+        Rule const *r = &s->rules[i];
         if (r->type == allowRule) {
             if (aclAllowShadowed(s, i)) {
                 reportShadowedAllow(s, i, fatal);
                 continue;
             }
-            int j = findCoveringRule(s->start, s->count, i);
+            int j = findCoveringRule(s->rules, s->start, s->count, i);
             if (j >= 0)
                 logWarning("%s: allow %s has no effect: it is already covered by allow %s\n",
-                    s->scope, r->pattern, allRules[j].pattern);
+                    s->scope, r->pattern, s->rules[j].pattern);
             continue;
         }
 
-        int j = findCoveringRule(s->start, s->count, i);
+        int j = findCoveringRule(s->rules, s->start, s->count, i);
         if (j >= 0) {
             logWarning("%s: deny %s has no effect: it is already covered by deny %s\n",
-                s->scope, r->pattern, allRules[j].pattern);
+                s->scope, r->pattern, s->rules[j].pattern);
             continue;
         }
         if (!s->global) {
-            j = findCoveringRule(0, globalRulesCount, i);
+            j = findCoveringRule(s->rules, 0, s->globalCount, i);
             if (j >= 0) {
                 logWarning("%s: deny %s has no effect: it is already covered by global deny %s\n",
-                    s->scope, r->pattern, allRules[j].pattern);
+                    s->scope, r->pattern, s->rules[j].pattern);
                 continue;
             }
         }
@@ -598,31 +614,35 @@ static int checkAclScope(AclScope const *s)
     return fatal;
 }
 
-static void checkAccessRules(void)
+/* Returns 0 if the configuration's access rules are usable, -1 (after logging why) if not */
+static int checkAccessRules(YamlConfig const *config)
 {
-    if (allRulesCount == 0)
-        return;
+    if (config->acl_count == 0)
+        return 0;
 
-    AddrPattern const **deny = malloc(sizeof(*deny) * (size_t)allRulesCount);
-    AddrPattern const **limit = malloc(sizeof(*limit) * (size_t)allRulesCount);
+    AddrPattern const **deny = malloc(sizeof(*deny) * (size_t)config->acl_count);
+    AddrPattern const **limit = malloc(sizeof(*limit) * (size_t)config->acl_count);
     if (!deny || !limit) {
         logError("out of memory while checking access rules\n");
-        exit(1);
+        free(deny);
+        free(limit);
+        return -1;
     }
 
-    AclScope s = { .scope = "global access rules", .start = 0, .count = globalRulesCount, .global = 1,
-                   .deny = deny, .limit = limit };
+    AclScope s = { .scope = "global access rules", .rules = config->acl, .globalCount = config->acl_global_count,
+                   .start = 0, .count = config->acl_global_count, .global = 1, .deny = deny, .limit = limit };
     int errors = checkAclScope(&s);
 
     char scope[300];
     s.scope = scope;
     s.global = 0;
-    for (int i = 0; i < yamlRulesCount; ++i) {
-        if (yamlRules[i].rulesCount == 0)
+    for (int i = 0; i < config->rule_count; ++i) {
+        RuleInfo const *rule = &config->rules[i];
+        if (rule->rulesCount == 0)
             continue;
-        snprintf(scope, sizeof(scope), "rule '%s'", yamlRules[i].name ? yamlRules[i].name : "?");
-        s.start = yamlRules[i].rulesStart;
-        s.count = yamlRules[i].rulesCount;
+        snprintf(scope, sizeof(scope), "rule '%s'", rule->name ? rule->name : "?");
+        s.start = rule->rulesStart;
+        s.count = rule->rulesCount;
         errors += checkAclScope(&s);
     }
 
@@ -630,47 +650,55 @@ static void checkAccessRules(void)
     free(limit);
     if (errors) {
         logError("invalid access rules in configuration\n");
-        exit(1);
+        return -1;
     }
+    return 0;
 }
 
-static void readConfiguration(char const *file)
+/* Reads, resolves and checks a configuration without changing the running one, so that a reload
+   can reject a broken file and keep serving (SAST-2026-12 M4). Returns NULL, after logging why,
+   if the configuration cannot be used. */
+static YamlConfig *loadConfiguration(char const *file)
 {
     logInfo("loading configuration from: %s\n", file);
-
-    /* Reset configurable values to defaults before re-parsing (for SIGHUP) */
-    bufferSize = RINETD_DEFAULT_BUFFER_SIZE;
-    globalDnsRefreshPeriod = RINETD_DEFAULT_DNS_REFRESH_PERIOD;
-    poolMinFree = RINETD_DEFAULT_POOL_MIN_FREE;
-    poolMaxFree = RINETD_DEFAULT_POOL_MAX_FREE;
-    poolTrimDelay = RINETD_DEFAULT_POOL_TRIM_DELAY;
-    listenBacklog = RINETD_DEFAULT_LISTEN_BACKLOG;
-    maxUdpConnections = RINETD_DEFAULT_MAX_UDP_CONNECTIONS;
 
     /* The line-based legacy format was removed in 3.0; reading such a file as
        YAML would only produce confusing syntax errors. */
     if (yaml_config_is_legacy_file(file)) {
         logError("%s: the legacy configuration format is no longer supported (since rinetd-uv 3.0); "
                  "convert it with tools/conf2yaml.py and use the .yaml file\n", file);
-        exit(1);
+        return NULL;
     }
 
     YamlConfig *config = yaml_config_parse(file);
     if (!config) {
         logError("Failed to parse YAML configuration: %s\n", file);
-        exit(1);
+        return NULL;
     }
+    if (checkAccessRules(config) != 0) {
+        yaml_config_free(config);
+        return NULL;
+    }
+    return config;
+}
 
-    /* Apply global settings */
+/* Makes a loaded configuration the running one and takes ownership of it. The previous one must
+   already be cleared (clearConfiguration() and the close of its listeners). */
+static void installConfiguration(YamlConfig *config)
+{
     yaml_config_apply_globals(config);
 
-    /* Store rules for later initialization */
     yamlRules = config->rules;
     yamlRulesCount = config->rule_count;
+    allRules = config->acl;
+    allRulesCount = config->acl_count;
+    globalRulesCount = config->acl_global_count;
 
-    /* Transfer ownership - don't free rules, just the config wrapper */
+    /* Transfer ownership - free only the config wrapper */
     config->rules = NULL;
     config->rule_count = 0;
+    config->acl = NULL;
+    config->acl_count = 0;
     yaml_config_free(config);
 
     /* Open the log file */
@@ -692,8 +720,6 @@ static void readConfiguration(char const *file)
             logFd = -1;
         }
     }
-
-    checkAccessRules();
 }
 
 /* Allocate a new connection dynamically */
@@ -832,41 +858,49 @@ static void signal_cb(uv_signal_t *handle, int signum)
     }
 }
 
-/* Prepare abstract socket name by replacing '@' prefix with '\0'
- * Returns: prepared name length, or 0 on error
- * The name_buf must be at least UNIX_PATH_MAX + 2 bytes */
-static size_t prepareAbstractSocketName(const char *path, char *name_buf)
+/* Socket name for uv_pipe_bind2()/uv_pipe_connect2(). An abstract name ("@name") is copied to
+   name_buf with the '@' replaced by the leading NUL; a filesystem path is used as it is. Both are
+   passed with UV_PIPE_NO_TRUNCATE, so a name that does not fit sun_path is refused instead of
+   being bound or connected to in shortened form (SAST-2026-12 M1).
+   Returns the name length, or 0 if the name is invalid or longer than name_buf. */
+static size_t pipeSocketName(char const *path, int is_abstract, char *name_buf, size_t buf_size, char const **name)
 {
-    if (!path || !name_buf) return 0;
-
-    size_t path_len = strlen(path);
-    if (path_len == 0 || path[0] != '@') {
-        logError("Invalid abstract socket name: %s\n", path);
+    size_t len = path ? strlen(path) : 0;
+    if (!is_abstract) {
+        *name = path;
+        return len;
+    }
+    if (len < 2 || path[0] != '@' || len > buf_size) {
+        logError("Invalid abstract socket name: %s\n", path ? path : "(null)");
         return 0;
     }
-
-    /* Abstract namespace uses null byte instead of '@' */
     name_buf[0] = '\0';
-    memcpy(name_buf + 1, path + 1, path_len - 1);
-    return path_len;
+    memcpy(name_buf + 1, path + 1, len - 1);
+    *name = name_buf;
+    return len;
 }
 
-/* Initialize and start libuv event handling for a server */
-static void startServerListening(ServerInfo *srv)
+/* Initialize and start libuv event handling for a server.
+   Returns 0, or -1 after logging why. A handle that was initialized is then already being closed
+   (server_handle_close_cb() releases the listener); at startup the caller exits, on a reload the
+   other listeners keep running. */
+static int startServerListening(ServerInfo *srv)
 {
     if (srv->handle_initialized)
-        return;  /* Already initialized */
+        return 0;  /* Already initialized */
 
     int ret;
+    char const *what;
 
     if (srv->handle_type == UV_NAMED_PIPE) {
         /* Initialize Unix domain socket (pipe) handle */
         ret = uv_pipe_init(main_loop, &srv->uv_handle.pipe, 0);
         if (ret != 0) {
             logError("uv_pipe_init() failed: %s\n", uv_strerror(ret));
-            exit(1);
+            return -1;
         }
         srv->uv_handle.pipe.data = srv;
+        srv->handle_initialized = 1;
 
         /* For filesystem sockets, remove any existing socket file */
         if (!srv->fromIsAbstract && srv->fromUnixPath) {
@@ -881,34 +915,28 @@ static void startServerListening(ServerInfo *srv)
         if (srv->socketMode != 0)
             old_umask = umask(~srv->socketMode & 0777);
 
-        if (srv->fromIsAbstract) {
-            char abstract_name[UNIX_PATH_MAX + 2];
-            size_t name_len = prepareAbstractSocketName(srv->fromUnixPath, abstract_name);
-            if (name_len == 0) {
-                if (srv->socketMode != 0) umask(old_umask);
-                exit(1);
-            }
-            ret = uv_pipe_bind2(&srv->uv_handle.pipe, abstract_name, name_len, UV_PIPE_NO_TRUNCATE);
-        } else {
-            ret = uv_pipe_bind(&srv->uv_handle.pipe, srv->fromUnixPath);
-        }
+        char name_buf[UNIX_PATH_MAX + 2];
+        char const *name = NULL;
+        size_t name_len = pipeSocketName(srv->fromUnixPath, srv->fromIsAbstract, name_buf, sizeof(name_buf), &name);
+        ret = name_len ? uv_pipe_bind2(&srv->uv_handle.pipe, name, name_len, UV_PIPE_NO_TRUNCATE) : UV_EINVAL;
 
         /* Restore umask immediately after bind */
         if (srv->socketMode != 0)
             umask(old_umask);
 
         if (ret != 0) {
-            logError("uv_pipe_bind() failed for %s: %s\n", srv->fromHost, uv_strerror(ret));
-            exit(1);
+            what = "uv_pipe_bind()";
+            goto fail;
         }
+        srv->socketFileCreated = !srv->fromIsAbstract;
 
         set_socket_buffer_sizes((uv_handle_t *)&srv->uv_handle.pipe);
 
         /* Start listening for connections */
         ret = uv_listen((uv_stream_t*)&srv->uv_handle.pipe, listenBacklog, unix_server_accept_cb);
         if (ret != 0) {
-            logError("uv_listen() failed for Unix socket: %s\n", uv_strerror(ret));
-            exit(1);
+            what = "uv_listen()";
+            goto fail;
         }
 
         /* Get the actual fd for logging/cleanup */
@@ -921,15 +949,16 @@ static void startServerListening(ServerInfo *srv)
         ret = uv_tcp_init(main_loop, &srv->uv_handle.tcp);
         if (ret != 0) {
             logError("uv_tcp_init() failed: %s\n", uv_strerror(ret));
-            exit(1);
+            return -1;
         }
         srv->uv_handle.tcp.data = srv;
+        srv->handle_initialized = 1;
 
         /* Bind to address (libuv sets SO_REUSEADDR automatically) */
         ret = uv_tcp_bind(&srv->uv_handle.tcp, srv->fromAddrInfo->ai_addr, 0);
         if (ret != 0) {
-            logError("uv_tcp_bind() failed for %s:%d: %s\n", srv->fromHost, getPort(srv->fromAddrInfo), uv_strerror(ret));
-            exit(1);
+            what = "uv_tcp_bind()";
+            goto fail;
         }
 
         set_socket_buffer_sizes((uv_handle_t *)&srv->uv_handle.tcp);
@@ -937,8 +966,8 @@ static void startServerListening(ServerInfo *srv)
         /* Start listening for connections */
         ret = uv_listen((uv_stream_t*)&srv->uv_handle.tcp, listenBacklog, tcp_server_accept_cb);
         if (ret != 0) {
-            logError("uv_listen() failed: %s\n", uv_strerror(ret));
-            exit(1);
+            what = "uv_listen()";
+            goto fail;
         }
 
         /* Get the actual fd for logging/cleanup */
@@ -951,17 +980,18 @@ static void startServerListening(ServerInfo *srv)
         ret = uv_udp_init(main_loop, &srv->uv_handle.udp);
         if (ret != 0) {
             logError("uv_udp_init() failed: %s\n", uv_strerror(ret));
-            exit(1);
+            return -1;
         }
         srv->uv_handle.udp.data = srv;
+        srv->handle_initialized = 1;
 
         /* No UV_UDP_REUSEADDR: on UDP it lets any local process that sets it too bind the same port (or a more specific
            address on it) and receive the clients' datagrams instead of us (SAST-2026-12 M6). UDP has no TIME_WAIT,
            and a reload closes the old listeners before binding, so nothing needs it. */
         ret = uv_udp_bind(&srv->uv_handle.udp, srv->fromAddrInfo->ai_addr, 0);
         if (ret != 0) {
-            logError("uv_udp_bind() failed for %s:%d: %s\n", srv->fromHost, getPort(srv->fromAddrInfo), uv_strerror(ret));
-            exit(1);
+            what = "uv_udp_bind()";
+            goto fail;
         }
 
         set_socket_buffer_sizes((uv_handle_t *)&srv->uv_handle.udp);
@@ -969,8 +999,8 @@ static void startServerListening(ServerInfo *srv)
         /* Start receiving datagrams */
         ret = uv_udp_recv_start(&srv->uv_handle.udp, alloc_buffer_udp_server_cb, udp_server_recv_cb);
         if (ret != 0) {
-            logError("uv_udp_recv_start() failed: %s\n", uv_strerror(ret));
-            exit(1);
+            what = "uv_udp_recv_start()";
+            goto fail;
         }
 
         /* Get the actual fd for logging/cleanup */
@@ -979,46 +1009,36 @@ static void startServerListening(ServerInfo *srv)
         srv->fd = fd;
     }
 
-    srv->handle_initialized = 1;
+    return 0;
+
+fail:
+    if (srv->fromAddrInfo)
+        logError("%s failed for %s:%d: %s\n", what, srv->fromHost, getPort(srv->fromAddrInfo), uv_strerror(ret));
+    else
+        logError("%s failed for %s: %s\n", what, srv->fromHost, uv_strerror(ret));
+    uv_close((uv_handle_t*)&srv->uv_handle, server_handle_close_cb);
+    return -1;
 }
 
 /* Check if all server handles are closed - if so, free seInfo and reload */
 static void check_all_servers_closed(void)
 {
-    if (!seInfo)
-        return;  /* Already freed */
+    /* Only while clearConfiguration() tears the listeners down: a listener that failed to start
+       closes on its own, and must not free the array of the running ones */
+    if (!seInfo || !listeners_closing)
+        return;
 
-    int all_closed = 1;
-    for (int i = 0; i < seTotal; ++i) {
-        /* Check if server handle is still open or closing */
-        if (seInfo[i].handle_initialized) {
-            all_closed = 0;
-            break;
-        }
-    }
+    for (int i = 0; i < seTotal; ++i)
+        if (seInfo[i].handle_initialized)
+            return;
 
-    if (all_closed) {
-        free(seInfo);
-        seInfo = NULL;
-        seTotal = 0;
+    listeners_closing = 0;
+    free(seInfo);
+    seInfo = NULL;
+    seTotal = 0;
 
-        /* If config reload is pending, reload now that all handles are closed */
-        if (config_reload_pending) {
-            config_reload_pending = 0;
-            readConfiguration(options.conf_file);
-            initializeFromYamlRules();
-            /* Update buffer pool config (stale buffers handled on return) */
-            buffer_pool_update_config(bufferSize, poolMinFree, poolMaxFree, poolTrimDelay);
-            /* Start new servers listening */
-            for (int i = 0; i < seTotal; ++i)
-                startServerListening(&seInfo[i]);
-            dns_refresh_start_yaml();  /* needs main_loop; after every (re)load */
-            /* Update stats and restart timers */
-            stats_on_config_reload();
-            stats_restart_timers_if_needed();
-            logInfo("configuration reloaded, %d server(s) listening\n", seTotal);
-        }
-    }
+    if (config_reload_pending)
+        finishReload();
 }
 
 /* Server handle close callback - frees server resources */
@@ -1035,8 +1055,8 @@ static void server_handle_close_cb(uv_handle_t *handle)
     /* libuv has already closed the socket, just clear the fd */
     srv->fd = INVALID_SOCKET;
 
-    /* For filesystem Unix sockets, unlink the socket file */
-    if (srv->fromUnixPath && !srv->fromIsAbstract) {
+    /* Unlink the socket file we created; after a failed bind the path may belong to someone else */
+    if (srv->fromUnixPath && srv->socketFileCreated) {
         uv_fs_t req;
         uv_fs_unlink(NULL, &req, srv->fromUnixPath, NULL);
         uv_fs_req_cleanup(&req);
@@ -1353,22 +1373,22 @@ static void tcp_server_accept_cb(uv_stream_t *server, int status)
         }
         connect_req->data = cnx;
 
-        /* Connect to Unix socket backend */
-        if (backend_is_abstract) {
-            char abstract_name[UNIX_PATH_MAX + 2];
-            size_t name_len = prepareAbstractSocketName(backend_unix_path, abstract_name);
-            if (name_len == 0) {
-                free(connect_req);
-                if (cnx->selected_backend) lb_backend_connection_end(cnx->selected_backend, 0, 0);
-                cnx->local_handle_closing = 1;
-                cnx->remote_handle_closing = 1;
-                uv_close((uv_handle_t*)&cnx->local_uv_handle.pipe, handle_close_cb);
-                uv_close((uv_handle_t*)&cnx->remote_uv_handle.tcp, handle_close_cb);
-                return;
-            }
-            uv_pipe_connect2(connect_req, &cnx->local_uv_handle.pipe, abstract_name, name_len, UV_PIPE_NO_TRUNCATE, unix_connect_cb);
-        } else {
-            uv_pipe_connect(connect_req, &cnx->local_uv_handle.pipe, backend_unix_path, unix_connect_cb);
+        /* Connect to Unix socket backend. uv_pipe_connect2() reports an invalid name only through its
+           return value, without calling unix_connect_cb. */
+        char name_buf[UNIX_PATH_MAX + 2];
+        char const *name = NULL;
+        size_t name_len = pipeSocketName(backend_unix_path, backend_is_abstract, name_buf, sizeof(name_buf), &name);
+        int cret = name_len ? uv_pipe_connect2(connect_req, &cnx->local_uv_handle.pipe, name, name_len,
+                                               UV_PIPE_NO_TRUNCATE, unix_connect_cb) : UV_EINVAL;
+        if (cret != 0) {
+            logErrorConn(cnx, "Unix socket connect to %s failed: %s\n", backend_unix_path, uv_strerror(cret));
+            free(connect_req);
+            if (cnx->selected_backend) lb_backend_connection_end(cnx->selected_backend, 0, 0);
+            cnx->local_handle_closing = 1;
+            cnx->remote_handle_closing = 1;
+            uv_close((uv_handle_t*)&cnx->local_uv_handle.pipe, handle_close_cb);
+            uv_close((uv_handle_t*)&cnx->remote_uv_handle.tcp, handle_close_cb);
+            return;
         }
     } else {
         /* Backend is TCP */
@@ -1657,23 +1677,22 @@ static void unix_server_accept_cb(uv_stream_t *server, int status)
         }
         connect_req->data = cnx;
 
-        /* Connect to Unix socket backend */
-        if (backend_is_abstract) {
-            /* Abstract socket */
-            char abstract_name[UNIX_PATH_MAX + 2];
-            size_t name_len = prepareAbstractSocketName(backend_unix_path, abstract_name);
-            if (name_len == 0) {
-                free(connect_req);
-                if (cnx->selected_backend) lb_backend_connection_end(cnx->selected_backend, 0, 0);
-                cnx->local_handle_closing = 1;
-                cnx->remote_handle_closing = 1;
-                uv_close((uv_handle_t*)&cnx->local_uv_handle.pipe, handle_close_cb);
-                uv_close((uv_handle_t*)&cnx->remote_uv_handle.pipe, handle_close_cb);
-                return;
-            }
-            uv_pipe_connect2(connect_req, &cnx->local_uv_handle.pipe, abstract_name, name_len, UV_PIPE_NO_TRUNCATE, unix_connect_cb);
-        } else {
-            uv_pipe_connect(connect_req, &cnx->local_uv_handle.pipe, backend_unix_path, unix_connect_cb);
+        /* Connect to Unix socket backend. uv_pipe_connect2() reports an invalid name only through its
+           return value, without calling unix_connect_cb. */
+        char name_buf[UNIX_PATH_MAX + 2];
+        char const *name = NULL;
+        size_t name_len = pipeSocketName(backend_unix_path, backend_is_abstract, name_buf, sizeof(name_buf), &name);
+        int cret = name_len ? uv_pipe_connect2(connect_req, &cnx->local_uv_handle.pipe, name, name_len,
+                                               UV_PIPE_NO_TRUNCATE, unix_connect_cb) : UV_EINVAL;
+        if (cret != 0) {
+            logErrorConn(cnx, "Unix socket connect to %s failed: %s\n", backend_unix_path, uv_strerror(cret));
+            free(connect_req);
+            if (cnx->selected_backend) lb_backend_connection_end(cnx->selected_backend, 0, 0);
+            cnx->local_handle_closing = 1;
+            cnx->remote_handle_closing = 1;
+            uv_close((uv_handle_t*)&cnx->local_uv_handle.pipe, handle_close_cb);
+            uv_close((uv_handle_t*)&cnx->remote_uv_handle.pipe, handle_close_cb);
+            return;
         }
     } else {
         /* Backend is TCP */
@@ -2916,9 +2935,18 @@ RETSIGTYPE hup(int s)
         return;
 
     logInfo("received SIGHUP, reloading configuration...\n");
+    /* Load and check the new configuration while the current one keeps running: a typo, a
+       missing include or a failed DNS lookup must not take the service down (SAST-2026-12 M4) */
+    YamlConfig *config = loadConfiguration(options.conf_file);
+    if (!config) {
+        logError("configuration not reloaded, %s has errors: keeping the current configuration\n",
+                 options.conf_file);
+        return;
+    }
+    pendingConfig = config;
     /* Stop stats timers before reload */
     stats_stop_timers();
-    /* Set flag - readConfiguration() will be called after all handles close */
+    /* Set flag - finishReload() runs after all listeners are closed */
     config_reload_pending = 1;
     /* Clear old configuration - this starts async close of server handles */
     clearConfiguration();
@@ -2966,6 +2994,11 @@ RETSIGTYPE quit(int s)
 
     /* Close buffer pool trim timer (keeps loop alive if not closed) */
     buffer_pool_close_timer();
+
+    /* A reload still waiting for the old listeners to close must not start new ones */
+    config_reload_pending = 0;
+    yaml_config_free(pendingConfig);
+    pendingConfig = NULL;
 
     /* Close all server listeners (stops accepting new connections) */
     clearConfiguration();

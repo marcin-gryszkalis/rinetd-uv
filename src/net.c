@@ -200,7 +200,13 @@ int parseUnixSocketPath(const char *address, char **path, int *is_abstract)
         }
     }
 
-    *path = strdup(*is_abstract ? (p - 1) : p);  /* For abstract, include @ in path */
+    /* Validated here, so that no caller can hand an unchecked length to the fixed-size socket
+       address buffers (SAST-2026-12 M1) */
+    char const *name = *is_abstract ? (p - 1) : p;  /* For abstract, include @ in path */
+    if (validateUnixSocketPath(name, *is_abstract) != 0)
+        return -1;
+
+    *path = strdup(name);
     if (!*path) {
         logError("parseUnixSocketPath: strdup failed\n");
         return -1;
@@ -209,23 +215,23 @@ int parseUnixSocketPath(const char *address, char **path, int *is_abstract)
     return 0;
 }
 
-/* Validate Unix socket path
+/* Validate Unix socket path ("@name" for abstract sockets)
  * Returns: 0 on success, -1 on error */
 int validateUnixSocketPath(const char *path, int is_abstract)
 {
-    (void)is_abstract;  /* Reserved for future use */
     if (!path) return -1;
 
     size_t len = strlen(path);
-
-    /* Check length (sun_path is 108 bytes including null terminator) */
-    if (len > UNIX_PATH_MAX) {
-        logError("Unix socket path too long (%zu > %zu): %s\n", len, UNIX_PATH_MAX, path);
+    if (len == 0 || (is_abstract && len == 1)) {
+        logError("Unix socket path is empty\n");
         return -1;
     }
 
-    if (len == 0) {
-        logError("Unix socket path is empty\n");
+    /* A filesystem path needs its terminating NUL inside sun_path. An abstract name has no
+       terminator: the '@' becomes the leading NUL, so the whole "@name" may fill sun_path. */
+    size_t max = is_abstract ? UNIX_PATH_MAX + 1 : UNIX_PATH_MAX;
+    if (len > max) {
+        logError("Unix socket path too long (%zu bytes, at most %zu): %s\n", len, max, path);
         return -1;
     }
 

@@ -875,3 +875,102 @@ def skip_if_no_yaml(request, yaml_supported):
     """Skip YAML tests if YAML is not supported."""
     if not yaml_supported:
         pytest.skip("rinetd was built without YAML support (libyaml not available)")
+
+
+# =============================================================================
+# Length limits: overlong values are rejected, never truncated (SAST-2026-12 M1, I8)
+# =============================================================================
+
+class TestLengthLimits:
+    """Values longer than their limit stop the load with a message instead of being cut short."""
+
+    def _fails_with(self, rinetd_path, tmp_path, yaml_content, message):
+        success, _, stderr = run_rinetd_with_yaml(rinetd_path, yaml_content, tmp_path, expect_success=False)
+        assert not success, f"should refuse the configuration:\n{stderr}"
+        assert message in stderr, stderr
+
+    def test_abstract_backend_name_too_long(self, rinetd_path, tmp_path):
+        """The M1 reproducer: used to overflow a stack buffer on every accepted connection"""
+        port = get_free_port()
+        self._fails_with(rinetd_path, tmp_path, f"""
+rules:
+  - name: m1
+    bind: "127.0.0.1:{port}/tcp"
+    connect: "unix:@{'A' * 200}"
+""", "Unix socket path too long")
+
+    def test_filesystem_listener_path_too_long(self, rinetd_path, tmp_path):
+        """A path that does not fit sun_path used to be bound in truncated form"""
+        self._fails_with(rinetd_path, tmp_path, f"""
+rules:
+  - name: m1
+    bind: "unix:/tmp/{'a' * 110}"
+    connect: "127.0.0.1:9/tcp"
+""", "Unix socket path too long")
+
+    @pytest.mark.skipif(not os.uname().sysname == "Linux", reason="abstract sockets are Linux-only")
+    def test_longest_abstract_name_works(self, rinetd_path, tmp_path, tcp_echo_server):
+        """An abstract name may fill sun_path completely (107 bytes after the leading NUL on Linux)"""
+        import socket
+        name = f"rinetd-test-{os.getpid()}-{get_free_port()}-"
+        name += "n" * (107 - len(name))
+        config_file = tmp_path / "abstract.yaml"
+        config_file.write_text(f"""
+rules:
+  - name: abstract
+    bind: "unix:@{name}"
+    connect: "127.0.0.1:{tcp_echo_server.actual_port}/tcp"
+""")
+        proc = subprocess.Popen([rinetd_path, "-f", "-c", str(config_file)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.time() + 5
+            while True:
+                assert proc.poll() is None, proc.communicate()[1]
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    s.connect("\0" + name)
+                    break
+                except OSError:
+                    s.close()
+                    assert time.time() < deadline, "abstract listener did not come up"
+                    time.sleep(0.05)
+            with s:
+                s.sendall(b"ping")
+                assert s.recv(4) == b"ping"
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+        # One byte more does not fit
+        self._fails_with(rinetd_path, tmp_path, f"""
+rules:
+  - name: abstract
+    bind: "unix:@{name}x"
+    connect: "127.0.0.1:{tcp_echo_server.actual_port}/tcp"
+""", "Unix socket path too long")
+
+    def test_host_name_too_long(self, rinetd_path, tmp_path):
+        port = get_free_port()
+        self._fails_with(rinetd_path, tmp_path, f"""
+rules:
+  - name: host
+    bind: "127.0.0.1:{port}/tcp"
+    connect: "{'h' * 256}:80/tcp"
+""", "host name is too long (256 bytes, at most 255)")
+
+    def test_rule_name_too_long(self, rinetd_path, tmp_path):
+        port = get_free_port()
+        self._fails_with(rinetd_path, tmp_path, f"""
+rules:
+  - name: {'r' * 257}
+    bind: "127.0.0.1:{port}/tcp"
+    connect: "127.0.0.1:9/tcp"
+""", "rule name is too long (257 bytes, at most 256)")
+
+    def test_key_too_long(self, rinetd_path, tmp_path):
+        """A truncated key could have matched a known one"""
+        self._fails_with(rinetd_path, tmp_path, f"""
+global:
+  {'k' * 65}: 1
+""", "key is too long")

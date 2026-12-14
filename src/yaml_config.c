@@ -99,19 +99,38 @@ static void yaml_fail(ParserContext *ctx, char const *fmt, ...)
     ctx->error = 1;
 }
 
-/* Helper: duplicate string with length limit */
-static char *safe_strdup(const char *s, size_t max_len)
+/* Copies a configuration value that has a length limit. A longer value is rejected, never cut
+   short: a truncated host, path or name silently stands for something else (SAST-2026-12 I8).
+   Logs why it returns NULL. */
+static char *safe_strdup(const char *s, size_t max_len, const char *what)
 {
     if (!s)
         return NULL;
     size_t len = strlen(s);
-    if (len > max_len)
-        len = max_len;
-    char *dup = malloc(len + 1);
-    if (dup) {
-        memcpy(dup, s, len);
-        dup[len] = '\0';
+    if (len > max_len) {
+        logError("%s is too long (%zu bytes, at most %zu)\n", what, len, max_len);
+        return NULL;
     }
+    char *dup = malloc(len + 1);
+    if (!dup) {
+        logError("out of memory for %s\n", what);
+        return NULL;
+    }
+    memcpy(dup, s, len + 1);
+    return dup;
+}
+
+/* The same for values read by the parser, reported with file and line */
+static char *config_strdup(ParserContext *ctx, const char *s, size_t max_len, const char *what)
+{
+    size_t len = strlen(s);
+    if (len > max_len) {
+        yaml_fail(ctx, "%s is too long (%zu bytes, at most %zu)", what, len, max_len);
+        return NULL;
+    }
+    char *dup = strdup(s);
+    if (!dup)
+        yaml_fail(ctx, "out of memory for %s", what);
     return dup;
 }
 
@@ -121,7 +140,7 @@ static char *safe_strdup(const char *s, size_t max_len)
    entry nor forge one. */
 static char *make_log_rule_name(const char *name)
 {
-    char *s = safe_strdup(name, 256);
+    char *s = strdup(name);     /* the name was length-checked when read */
     if (!s)
         return NULL;
     for (unsigned char *p = (unsigned char *)s; *p; p++)
@@ -194,7 +213,7 @@ static int parse_address_string(const char *addr_str, char **host, char **port, 
 
     /* Check for Unix socket */
     if (strncmp(addr_str, "unix:", 5) == 0) {
-        *host = safe_strdup(addr_str, 255);
+        *host = safe_strdup(addr_str, 255, "Unix socket address");
         if (!*host) return -1;
         *port = NULL;
         *protocol = 0;
@@ -202,7 +221,7 @@ static int parse_address_string(const char *addr_str, char **host, char **port, 
     }
 
     /* Copy for parsing */
-    char *copy = safe_strdup(addr_str, 4096);
+    char *copy = safe_strdup(addr_str, 4096, "address");
     if (!copy)
         return -1;
 
@@ -232,11 +251,11 @@ static int parse_address_string(const char *addr_str, char **host, char **port, 
             return -1;
         }
         *bracket = '\0';
-        *host = safe_strdup(copy + 1, 255);
+        *host = safe_strdup(copy + 1, 255, "host name");
         if (!*host) { free(copy); return -1; }
         port_sep = bracket + 1;
         if (*port_sep == ':') {
-            *port = safe_strdup(port_sep + 1, 32);
+            *port = safe_strdup(port_sep + 1, 32, "port");
             if (!*port) { free(*host); *host = NULL; free(copy); return -1; }
         } else
             *port = NULL;
@@ -245,12 +264,12 @@ static int parse_address_string(const char *addr_str, char **host, char **port, 
         port_sep = strrchr(copy, ':');
         if (port_sep) {
             *port_sep = '\0';
-            *host = safe_strdup(copy, 255);
+            *host = safe_strdup(copy, 255, "host name");
             if (!*host) { free(copy); return -1; }
-            *port = safe_strdup(port_sep + 1, 32);
+            *port = safe_strdup(port_sep + 1, 32, "port");
             if (!*port) { free(*host); *host = NULL; free(copy); return -1; }
         } else {
-            *host = safe_strdup(copy, 255);
+            *host = safe_strdup(copy, 255, "host name");
             if (!*host) { free(copy); return -1; }
             *port = NULL;
         }
@@ -421,11 +440,34 @@ static int add_backend_from_dest(ParserContext *ctx, const char *dest_str)
     return 0;
 }
 
-/* Duplicate a single addrinfo node (not the chain) */
-/* Note: format_addr_ip is now format_addr_ip in net.c */
+/* Appends *backend to the rule's array, taking over its contents. On failure
+   the caller still owns them. */
+static int append_backend(RuleInfo *rule, BackendInfo const *backend)
+{
+    if (rule->backend_count >= rule->backend_capacity) {
+        int new_cap = rule->backend_capacity ? rule->backend_capacity * 2 : 4;
+        if (new_cap > LB_MAX_BACKENDS_PER_RULE)
+            new_cap = LB_MAX_BACKENDS_PER_RULE;
+        if (rule->backend_count >= new_cap) {
+            logError("Too many backends for rule %s (max %d)\n",
+                     rule->name ? rule->name : "unnamed", LB_MAX_BACKENDS_PER_RULE);
+            return -1;
+        }
+        BackendInfo *new_backends = realloc(rule->backends, (size_t)new_cap * sizeof(BackendInfo));
+        if (!new_backends) {
+            logError("out of memory adding backend to rule %s\n", rule->name ? rule->name : "unnamed");
+            return -1;
+        }
+        rule->backends = new_backends;
+        rule->backend_capacity = new_cap;
+    }
+    rule->backends[rule->backend_count++] = *backend;
+    return 0;
+}
 
 /* Expand backend when DNS returns multiple IPs
- * Returns: 1 if expansion occurred, 0 if single IP or disabled, -1 on error */
+ * Returns: 1 if expansion occurred, 0 if single IP or disabled, -1 on error. On error the backends
+ * appended so far stay in the rule (its owner frees them); the template is never modified. */
 static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend,
                                     struct addrinfo *ai_list, const char *hostname,
                                     int dns_multi_ip_expand, DnsProtoFilter dns_multi_ip_proto)
@@ -456,122 +498,58 @@ static int expand_backend_multi_ip(RuleInfo *rule, BackendInfo *template_backend
                 hostname, ip_count);
     }
 
-    /* Expand: create one backend per IP (filtered) */
-    struct addrinfo *cur = ai_list;
+    /* Expand: create one backend per IP (filtered). A backend that cannot be created fails the
+       whole load: a silently shorter backend list is not the configuration that was written. */
     int backend_idx = 0;
-    for (; cur; cur = cur->ai_next) {
+    for (struct addrinfo *cur = ai_list; cur; cur = cur->ai_next) {
         if (!dns_proto_accepts(dns_multi_ip_proto, cur->ai_family))
             continue;
 
-        BackendInfo new_backend = *template_backend;  /* Copy template */
+        /* Settings (weight, timeouts, ...) come from the template. Every pointer the template owns
+           is cleared before anything can fail, so cleaning up the copy never frees its memory. */
+        BackendInfo b = *template_backend;
+        b.name = b.host = b.port = b.unixPath = b.host_saved = b.port_saved = b.dns_parent_name = NULL;
+        b.addrInfo = b.sourceAddrInfo = NULL;
+        b.addrInfo_is_dup = b.sourceAddrInfo_is_dup = 1;
+        b.dns_target = NULL;
 
-        /* Generate unique name: "hostname[0]", "hostname[1]", etc. */
-        char name_buf[256];
+        char name_buf[300];     /* host names are at most 255 bytes */
         snprintf(name_buf, sizeof(name_buf), "%s[%d]", hostname, backend_idx);
-        new_backend.name = safe_strdup(name_buf, 255);
-
-        /* Duplicate single addrinfo (break chain) -- manually allocated, not from getaddrinfo */
-        new_backend.addrInfo = lb_dup_addrinfo(cur);
-        new_backend.addrInfo_is_dup = 1;
-        if (!new_backend.addrInfo) {
-            logError("Failed to duplicate addrinfo for %s\n", name_buf);
-            free(new_backend.name);
-            continue;
+        b.name = strdup(name_buf);
+        b.addrInfo = lb_dup_addrinfo(cur);
+        b.dns_parent_name = strdup(hostname);
+        b.host = strdup(hostname);
+        b.host_saved = strdup(hostname);
+        if (template_backend->port) {
+            b.port = strdup(template_backend->port);
+            b.port_saved = strdup(template_backend->port);
         }
+        if (template_backend->sourceAddrInfo)
+            b.sourceAddrInfo = lb_dup_addrinfo(template_backend->sourceAddrInfo);
+        b.is_implicit = 1;
+        b.dns_ip_index = backend_idx;
+        b.dns_proto = dns_multi_ip_proto;
 
-        /* Set tracking fields */
-        new_backend.dns_parent_name = safe_strdup(hostname, 255);
-        new_backend.is_implicit = 1;
-        new_backend.dns_ip_index = backend_idx;
-        new_backend.dns_proto = dns_multi_ip_proto;
-
-        /* Duplicate hostname/port (don't use template pointers - they'll be freed) */
-        new_backend.host = safe_strdup(hostname, 255);
-        new_backend.port = safe_strdup(template_backend->port, 32);
-        new_backend.host_saved = safe_strdup(hostname, 255);
-        new_backend.port_saved = safe_strdup(template_backend->port, 32);
-
-        if (!new_backend.name || !new_backend.dns_parent_name || !new_backend.host ||
-            !new_backend.host_saved || (template_backend->port && !new_backend.port) ||
-            (template_backend->port && !new_backend.port_saved)) {
+        if (!b.name || !b.addrInfo || !b.dns_parent_name || !b.host || !b.host_saved
+            || (template_backend->port && (!b.port || !b.port_saved))
+            || (template_backend->sourceAddrInfo && !b.sourceAddrInfo)) {
             logError("out of memory expanding backend %s\n", name_buf);
-            lb_backend_cleanup(&new_backend);
-            continue;
+            lb_backend_cleanup(&b);
+            return -1;
         }
 
-        /* Deep-copy shared pointers that the template owns */
-        if (template_backend->sourceAddrInfo) {
-            new_backend.sourceAddrInfo = lb_dup_addrinfo(template_backend->sourceAddrInfo);
-            new_backend.sourceAddrInfo_is_dup = 1;
-        } else {
-            new_backend.sourceAddrInfo = NULL;
-        }
-        new_backend.unixPath = NULL;  /* Expanded backends are never Unix sockets */
-
-        /* Log the IP for this backend */
         char ip_buf[INET6_ADDRSTRLEN];
-        format_addr_ip(new_backend.addrInfo, ip_buf, sizeof(ip_buf));
+        format_addr_ip(b.addrInfo, ip_buf, sizeof(ip_buf));
         logInfo("  Created implicit backend %s -> %s\n", name_buf, ip_buf);
 
-        /* Add to rule */
-        if (rule->backend_count >= rule->backend_capacity) {
-            int new_capacity = rule->backend_capacity ? rule->backend_capacity * 2 : 4;
-            if (new_capacity > LB_MAX_BACKENDS_PER_RULE)
-                new_capacity = LB_MAX_BACKENDS_PER_RULE;
-            if (rule->backend_count >= new_capacity) {
-                logError("Too many backends for rule (max %d)\n", LB_MAX_BACKENDS_PER_RULE);
-                free(new_backend.name);
-                free(new_backend.dns_parent_name);
-                free(new_backend.host_saved);
-                free(new_backend.port_saved);
-                lb_free_dup_addrinfo(new_backend.addrInfo);
-                break;
-            }
-            BackendInfo *new_backends = realloc(rule->backends,
-                                                new_capacity * sizeof(BackendInfo));
-            if (!new_backends) {
-                logError("Failed to expand backends array\n");
-                free(new_backend.name);
-                free(new_backend.dns_parent_name);
-                free(new_backend.host_saved);
-                free(new_backend.port_saved);
-                lb_free_dup_addrinfo(new_backend.addrInfo);
-                break;
-            }
-            rule->backends = new_backends;
-            rule->backend_capacity = new_capacity;
+        if (append_backend(rule, &b) != 0) {
+            lb_backend_cleanup(&b);
+            return -1;
         }
-
-        rule->backends[rule->backend_count++] = new_backend;
         backend_idx++;
     }
 
     return 1;  /* Expansion occurred */
-}
-
-/* Appends *backend to the rule's array, taking over its contents. On failure
-   the caller still owns them. */
-static int append_backend(RuleInfo *rule, BackendInfo const *backend)
-{
-    if (rule->backend_count >= rule->backend_capacity) {
-        int new_cap = rule->backend_capacity ? rule->backend_capacity * 2 : 4;
-        if (new_cap > LB_MAX_BACKENDS_PER_RULE)
-            new_cap = LB_MAX_BACKENDS_PER_RULE;
-        if (rule->backend_count >= new_cap) {
-            logError("Too many backends for rule %s (max %d)\n",
-                     rule->name ? rule->name : "unnamed", LB_MAX_BACKENDS_PER_RULE);
-            return -1;
-        }
-        BackendInfo *new_backends = realloc(rule->backends, (size_t)new_cap * sizeof(BackendInfo));
-        if (!new_backends) {
-            logError("out of memory adding backend to rule %s\n", rule->name ? rule->name : "unnamed");
-            return -1;
-        }
-        rule->backends = new_backends;
-        rule->backend_capacity = new_cap;
-    }
-    rule->backends[rule->backend_count++] = *backend;
-    return 0;
 }
 
 /* Records the current backend in its rule. Host names are resolved only after
@@ -645,11 +623,14 @@ static int resolve_rule_backends(YamlConfig const *config, RuleInfo *rule)
                 error = 1;
                 continue;
             }
-            if (expand_backend_multi_ip(rule, backend, ai, backend->host,
-                                        config->dns_multi_ip_expand, config->dns_multi_ip_proto) == 1) {
-                /* Implicit backends were appended; the template is no longer needed */
+            int expanded = expand_backend_multi_ip(rule, backend, ai, backend->host,
+                                                   config->dns_multi_ip_expand, config->dns_multi_ip_proto);
+            if (expanded != 0) {
+                /* Implicit backends were appended (or failed); the template is no longer needed */
                 lb_backend_cleanup(backend);
                 freeaddrinfo(ai);
+                if (expanded < 0)
+                    error = 1;
                 continue;
             }
             /* Connecting to a family the filter excludes (e.g. IPv6 on a network
@@ -842,11 +823,9 @@ static void clear_key(ParserContext *ctx)
 static void set_key(ParserContext *ctx, const char *value, ParserState next)
 {
     free(ctx->current_key);
-    ctx->current_key = safe_strdup(value, 64);
-    if (!ctx->current_key) {
-        yaml_fail(ctx, "out of memory");
+    ctx->current_key = config_strdup(ctx, value, 64, "key");
+    if (!ctx->current_key)
         return;
-    }
     ctx->state = next;
 }
 
@@ -882,7 +861,7 @@ static int select_access_type(ParserContext *ctx, int global)
 }
 
 /* Compile and store one allow/deny pattern. Per-rule patterns go straight to
-   allRules (a rule's entries must stay contiguous there); global ones are kept
+   config->acl (a rule's entries must stay contiguous there); global ones are kept
    aside and prepended after the whole file has been parsed. */
 static void add_access_pattern(ParserContext *ctx, const char *value, int global)
 {
@@ -916,18 +895,19 @@ static void add_access_pattern(ParserContext *ctx, const char *value, int global
         return;
     }
 
-    Rule *tmp = realloc(allRules, (allRulesCount + 1) * sizeof(Rule));
+    YamlConfig *config = ctx->config;
+    Rule *tmp = realloc(config->acl, (size_t)(config->acl_count + 1) * sizeof(Rule));
     if (!tmp) {
         free(r.pattern);
         yaml_fail(ctx, "out of memory for access rules");
         return;
     }
-    allRules = tmp;
-    allRules[allRulesCount] = r;
+    config->acl = tmp;
+    config->acl[config->acl_count] = r;
     if (ctx->current_rule->rulesCount == 0)
-        ctx->current_rule->rulesStart = allRulesCount;
+        ctx->current_rule->rulesStart = config->acl_count;
     ctx->current_rule->rulesCount++;
-    allRulesCount++;
+    config->acl_count++;
 }
 
 /* Process a scalar value based on current state */
@@ -961,9 +941,11 @@ static void process_scalar(ParserContext *ctx, const char *value)
                     ctx->config->dns_refresh = val;
                 }
             } else if (strcmp(ctx->current_key, "log_file") == 0) {
-                ctx->config->log_file = safe_strdup(value, 4096);
+                free(ctx->config->log_file);
+                ctx->config->log_file = config_strdup(ctx, value, 4096, "log_file");
             } else if (strcmp(ctx->current_key, "pid_file") == 0) {
-                ctx->config->pid_file = safe_strdup(value, 4096);
+                free(ctx->config->pid_file);
+                ctx->config->pid_file = config_strdup(ctx, value, 4096, "pid_file");
             } else if (strcmp(ctx->current_key, "log_common") == 0) {
                 ctx->config->log_common = parse_bool(value, 0);
             } else if (strcmp(ctx->current_key, "max_udp_connections") == 0) {
@@ -1053,7 +1035,7 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 ctx->config->status.enabled = parse_bool(value, 0);
             } else if (strcmp(ctx->current_key, "file") == 0) {
                 free(ctx->config->status.file);
-                ctx->config->status.file = safe_strdup(value, 4096);
+                ctx->config->status.file = config_strdup(ctx, value, 4096, "status.file");
             } else if (strcmp(ctx->current_key, "interval") == 0) {
                 val = parse_int_strict(value, 1, 86400, "status.interval", err_msg, sizeof(err_msg));
                 if (val < 0) {
@@ -1085,7 +1067,7 @@ static void process_scalar(ParserContext *ctx, const char *value)
 
             if (strcmp(ctx->current_key, "name") == 0) {
                 free(ctx->current_rule->name);
-                ctx->current_rule->name = safe_strdup(value, 256);
+                ctx->current_rule->name = config_strdup(ctx, value, 256, "rule name");
             } else if (strcmp(ctx->current_key, "bind") == 0) {
                 /* Single bind address as scalar */
                 if (add_listener_to_rule(ctx, value) != 0)
@@ -1146,7 +1128,7 @@ static void process_scalar(ParserContext *ctx, const char *value)
 
             if (strcmp(ctx->current_key, "name") == 0) {
                 free(ctx->current_backend->name);
-                ctx->current_backend->name = safe_strdup(value, 256);
+                ctx->current_backend->name = config_strdup(ctx, value, 256, "backend name");
             } else if (strcmp(ctx->current_key, "dest") == 0) {
                 /* Parse destination address: "host:port/proto" or "unix:path" */
                 char *host = NULL, *port = NULL;
@@ -2000,39 +1982,26 @@ YamlConfig *yaml_config_parse(const char *filename)
         }
     }
 
-    /* Prepend global access rules to allRules array.
-       Per-rule patterns are already in allRules from parsing - shift them
-       to make room for global patterns at the front. */
+    /* Put the global access rules in front of the per-rule ones (whose positions shift by
+       as many) */
     if (config->global_rules_count > 0) {
-        extern Rule *allRules;
-        extern int allRulesCount;
-        extern int globalRulesCount;
-
         int n = config->global_rules_count;
-        Rule *tmp = realloc(allRules, (allRulesCount + n) * sizeof(Rule));
+        Rule *tmp = realloc(config->acl, (size_t)(config->acl_count + n) * sizeof(Rule));
         if (!tmp) {
             logError("Out of memory prepending global access rules\n");
             yaml_config_free(config);
             return NULL;
         }
-        allRules = tmp;
-
-        /* Shift existing per-rule entries forward */
-        if (allRulesCount > 0)
-            memmove(&allRules[n], &allRules[0], allRulesCount * sizeof(Rule));
-
-        /* Copy global rules to the front */
-        for (int i = 0; i < n; i++)
-            allRules[i] = config->global_rules[i];
-
-        /* Adjust rulesStart on all parsed rules */
+        config->acl = tmp;
+        if (config->acl_count > 0)
+            memmove(&config->acl[n], &config->acl[0], (size_t)config->acl_count * sizeof(Rule));
+        memcpy(config->acl, config->global_rules, (size_t)n * sizeof(Rule));
         for (int i = 0; i < config->rule_count; i++)
             config->rules[i].rulesStart += n;
+        config->acl_global_count = n;
+        config->acl_count += n;
 
-        globalRulesCount = n;
-        allRulesCount += n;
-
-        /* Ownership of pattern strings transferred to allRules */
+        /* Ownership of the pattern strings moved to acl */
         free(config->global_rules);
         config->global_rules = NULL;
         config->global_rules_count = 0;
@@ -2071,10 +2040,13 @@ void yaml_config_free(YamlConfig *config)
     }
     free(config->rules);
 
-    /* Free global access rules (if not transferred to allRules) */
+    /* Free access rules not handed over to allRules */
     for (int i = 0; i < config->global_rules_count; i++)
         free(config->global_rules[i].pattern);
     free(config->global_rules);
+    for (int i = 0; i < config->acl_count; i++)
+        free(config->acl[i].pattern);
+    free(config->acl);
 
     free(config);
 }
@@ -2096,20 +2068,19 @@ void yaml_config_apply_globals(YamlConfig *config)
     if (config->log_file) {
         extern char *logFileName;
         free(logFileName);
-        logFileName = safe_strdup(config->log_file, 4096);
+        logFileName = strdup(config->log_file);
         if (!logFileName) { logError("out of memory for log filename\n"); exit(1); }
     }
 
     if (config->pid_file) {
         free(pidFileName);
-        pidFileName = safe_strdup(config->pid_file, 4096);
+        pidFileName = strdup(config->pid_file);
         if (!pidFileName) { logError("out of memory for pid filename\n"); exit(1); }
     }
 
-    if (config->log_common) {
-        extern int logFormatCommon;
-        logFormatCommon = 1;
-    }
+    /* Set either way: a reload that drops log_common must switch back */
+    extern int logFormatCommon;
+    logFormatCommon = config->log_common;
 
     /* Apply status reporting configuration */
     {
