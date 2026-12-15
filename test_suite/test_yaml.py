@@ -889,6 +889,7 @@ class TestLengthLimits:
         assert not success, f"should refuse the configuration:\n{stderr}"
         assert message in stderr, stderr
 
+    @pytest.mark.skipif(os.uname().sysname != "Linux", reason="abstract sockets are Linux-only")
     def test_abstract_backend_name_too_long(self, rinetd_path, tmp_path):
         """The M1 reproducer: used to overflow a stack buffer on every accepted connection"""
         port = get_free_port()
@@ -900,15 +901,16 @@ rules:
 """, "Unix socket path too long")
 
     def test_filesystem_listener_path_too_long(self, rinetd_path, tmp_path):
-        """A path that does not fit sun_path used to be bound in truncated form"""
+        """A path that does not fit sun_path used to be bound in truncated form. sun_path differs between
+        systems (Linux 108 bytes, BSD 104, larger elsewhere): 2000 bytes fit none."""
         self._fails_with(rinetd_path, tmp_path, f"""
 rules:
   - name: m1
-    bind: "unix:/tmp/{'a' * 110}"
+    bind: "unix:/tmp/{'a' * 2000}"
     connect: "127.0.0.1:9/tcp"
 """, "Unix socket path too long")
 
-    @pytest.mark.skipif(not os.uname().sysname == "Linux", reason="abstract sockets are Linux-only")
+    @pytest.mark.skipif(os.uname().sysname != "Linux", reason="abstract sockets are Linux-only")
     def test_longest_abstract_name_works(self, rinetd_path, tmp_path, tcp_echo_server):
         """An abstract name may fill sun_path completely (107 bytes after the leading NUL on Linux)"""
         import socket
@@ -949,6 +951,16 @@ rules:
     bind: "unix:@{name}x"
     connect: "127.0.0.1:{tcp_echo_server.actual_port}/tcp"
 """, "Unix socket path too long")
+
+    @pytest.mark.skipif(os.uname().sysname == "Linux", reason="abstract sockets exist on Linux")
+    def test_abstract_name_refused_outside_linux(self, rinetd_path, tmp_path):
+        port = get_free_port()
+        self._fails_with(rinetd_path, tmp_path, f"""
+rules:
+  - name: abstract
+    bind: "127.0.0.1:{port}/tcp"
+    connect: "unix:@backend"
+""", "supported on Linux only")
 
     def test_host_name_too_long(self, rinetd_path, tmp_path):
         port = get_free_port()

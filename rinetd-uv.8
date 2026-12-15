@@ -9,6 +9,7 @@ rinetd\-uv \- internet redirection server
 .IP
 .EX
 rinetd\-uv [\-f] [\-d] [\-c configuration]
+rinetd\-uv \-t [\-c configuration]
 rinetd\-uv \-h
 rinetd\-uv \-v
 .EE
@@ -98,6 +99,16 @@ background.
 .TP
 \f[B]\-c\f[R] \f[I]configuration\f[R]
 Specify an alternate configuration file.
+.TP
+\f[B]\-t\f[R]
+Check the configuration and exit with status 0 if it is usable, 1 if
+not.
+The file is loaded exactly as at startup or on a reload \- YAML,
+included files, host name resolution, access rules \- but nothing is
+bound and no PID or log file is written.
+Run it before sending SIGHUP to learn whether the reload will be
+accepted.
+It cannot tell whether the listen addresses are free.
 .TP
 \f[B]\-d\f[R]
 Enable debug logging.
@@ -281,9 +292,10 @@ after a failed bind, when the path may belong to another program).
 .PP
 \f[B]Limitations:\f[R]
 .IP \(bu 2
-Maximum socket path length varies by system (Linux: 107 bytes, BSD: 103,
-some other systems: 91); an abstract name may be as long (107 bytes
-after \f[CR]\(at\f[R] on Linux).
+Maximum socket path length is one byte less than the system\(cqs
+\f[CR]sun_path\f[R] (Linux: 107 bytes, BSD and macOS: 103, other systems
+less or more); an abstract name may be one byte longer (107 bytes after
+\f[CR]\(at\f[R] on Linux).
 A longer path is a configuration error \- it is never shortened, which
 would bind or connect to a different socket
 .IP \(bu 2
@@ -292,7 +304,8 @@ Unix sockets only support stream mode (SOCK_STREAM); datagram mode
 .IP \(bu 2
 UDP forwarding cannot use Unix sockets
 .IP \(bu 2
-Abstract namespace sockets are Linux\-specific and not portable
+Abstract namespace sockets are Linux\-specific; elsewhere a
+\f[CR]unix:\(at\f[R] address is a configuration error
 .IP \(bu 2
 Windows named pipes support is not tested although underlying libuv
 declares they are covered, report a bug in case you need it.
@@ -1519,6 +1532,8 @@ admit nobody \- the whole file is rejected: \f[B]rinetd\-uv\f[R] logs
 \f[CR]configuration not reloaded\f[R] with the reason and goes on with
 the current configuration.
 Only a configuration that passed these checks replaces the running one.
+\f[CR]rinetd\-uv \-t \-c FILE\f[R] runs the same checks without touching
+the running daemon.
 .PP
 The listeners are then closed and opened again.
 A listener that cannot be opened (its address is in use by another

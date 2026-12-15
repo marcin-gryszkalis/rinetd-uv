@@ -81,13 +81,18 @@
      the next reload, the other rules keep working; at startup this still stops the daemon
    - a Unix socket file is removed on close only if rinetd-uv created it, not after a failed bind
    - `log_common` removed from the configuration is switched off by the reload (it stayed on until a restart)
+ * new: `-t` / `--test` checks the configuration (YAML, includes, host names, access rules) and exits with 0 if
+   usable, 1 if not, without binding or writing files - e.g. before sending SIGHUP; the FreeBSD rc script gets
+   `configtest` and a `reload` that runs it first
  * **INCOMPATIBILITY** configuration values longer than their limit are an error instead of being truncated
    (SAST-2026-12 I8): keys (64 bytes), rule and backend names (256), host names (255), ports (32), file names (4096)
  * Unix socket paths are length-checked for every listener and backend (SAST-2026-12 M1)
    - a long abstract name (`unix:@…`) overflowed a stack buffer: as backend on every accepted connection, as
      listener at startup
-   - a filesystem path that does not fit the socket address (107 bytes on Linux) was bound or connected to in
-     shortened form; it is now a configuration error; abstract names may use the full 107 bytes
+   - a filesystem path that does not fit the system's socket address (`sun_path` less one byte: 107 bytes on Linux,
+     103 on BSD and macOS) was bound or connected to in shortened form; it is now a configuration error; abstract
+     names may use the full `sun_path`
+   - `unix:@name` (abstract socket) is a configuration error outside Linux instead of failing at bind or connect
  * multi-IP backend expansion: an out-of-memory condition freed memory of the template backend twice and the
    "too many backends" path leaked; a backend that cannot be created now fails the load instead of leaving a
    shorter backend list - also when a name expands to more than 100 backends for a rule (SAST-2026-12 L7)

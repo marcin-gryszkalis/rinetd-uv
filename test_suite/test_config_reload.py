@@ -2,6 +2,7 @@
 SIGHUP with a configuration that cannot be used (SAST-2026-12 M4): the new file is loaded and
 checked while the current configuration keeps running, and rejected as a whole if anything is
 wrong. A listener that cannot be bound after the switch is logged; the other rules keep working.
+-t checks a file the same way without starting.
 """
 import signal
 import socket
@@ -157,3 +158,38 @@ def test_rejected_reload_then_shutdown(running):
     r.reload("rules: [\n", REJECTED)
     r.proc.send_signal(signal.SIGTERM)
     assert r.proc.wait(timeout=5) == 0
+
+
+class TestCheckOption:
+    """-t loads the configuration like a start or reload would and exits; nothing is bound or written"""
+
+    def _run(self, rinetd_path, config):
+        # No -f on purpose: -t must answer before daemonizing
+        return subprocess.run([rinetd_path, "-t", "-c", str(config)], capture_output=True, text=True, timeout=30)
+
+    def test_usable_configuration(self, rinetd_path, tmp_path, tcp_echo_server):
+        port = get_free_port()
+        pid_file = tmp_path / "rinetd.pid"
+        log_file = tmp_path / "rinetd.log"
+        config = tmp_path / "check.yaml"
+        config.write_text(f'global:\n  pid_file: "{pid_file}"\n  log_file: "{log_file}"\n'
+                          + _config(_rule("first", port, tcp_echo_server.actual_port)))
+        r = self._run(rinetd_path, config)
+        assert r.returncode == 0, r.stderr
+        assert "is usable" in r.stderr
+        assert _refused(port), "-t must not bind"
+        assert not pid_file.exists() and not log_file.exists(), "-t must not write files"
+
+    @pytest.mark.parametrize("content", [
+        pytest.param("rules:\n  - name: [\n", id="yaml-syntax"),
+        pytest.param(_config('  - name: dns\n    bind: "127.0.0.1:1/tcp"\n    connect: "no-such-host.invalid.:80/tcp"\n'),
+                     id="unresolvable-backend"),
+        pytest.param(_config(_rule("acl", 1, 2, '    access:\n      allow: "10.0.0.0/8"\n      deny: "0.0.0.0/0"\n')),
+                     id="acl-admits-nobody"),
+    ])
+    def test_unusable_configuration(self, rinetd_path, tmp_path, content):
+        config = tmp_path / "check.yaml"
+        config.write_text(content)
+        r = self._run(rinetd_path, config)
+        assert r.returncode == 1, r.stderr
+        assert "is not usable" in r.stderr

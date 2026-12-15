@@ -185,6 +185,12 @@ int parseUnixSocketPath(const char *address, char **path, int *is_abstract)
 
     /* Check for abstract socket (starts with @) */
     if (*p == '@') {
+#ifndef __linux__
+        /* Elsewhere a leading NUL is not a separate namespace: the bind or connect would only
+           fail later, at startup or - worse - after a reload */
+        logError("abstract Unix sockets (unix:@name) are supported on Linux only: %s\n", address);
+        return -1;
+#endif
         *is_abstract = 1;
         p++;  /* Skip @ for the path */
         if (*p == '\0') {

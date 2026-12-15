@@ -339,5 +339,6 @@ struct _rinetd_options
     char const *conf_file;
     int foreground;
     int debug;
+    int test;           /* -t: check the configuration and exit */
 };
 

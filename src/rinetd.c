@@ -162,6 +162,20 @@ int main(int argc, char *argv[])
         options.conf_file = findConfigFile();
     }
 
+    /* -t runs the same load as a start or a reload (parse, includes, DNS, access rules) and stops
+       there: nothing is bound, no daemon, PID file or log file. Before a SIGHUP it tells whether
+       the reload would be accepted. */
+    if (options.test) {
+        YamlConfig *config = loadConfiguration(options.conf_file);
+        if (!config) {
+            logError("configuration %s is not usable\n", options.conf_file);
+            exit(1);
+        }
+        yaml_config_free(config);
+        logInfo("configuration %s is usable\n", options.conf_file);
+        exit(0);
+    }
+
     if (!options.foreground) {
 #if HAVE_DAEMON
         if (daemon(0, 0) != 0) {
@@ -3215,11 +3229,12 @@ static int readArgs (int argc, char **argv, RinetdOptions *options)
             {"debug",      0, 0, 'd'},
             {"foreground", 0, 0, 'f'},
             {"help",       0, 0, 'h'},
+            {"test",       0, 0, 't'},
             {"version",    0, 0, 'v'},
             {0, 0, 0, 0}
         };
 
-        int c = getopt_long(argc, argv, "c:dfhv", long_options, &option_index);
+        int c = getopt_long(argc, argv, "c:dfhtv", long_options, &option_index);
         if (c == -1)
             break;
 
@@ -3238,12 +3253,16 @@ static int readArgs (int argc, char **argv, RinetdOptions *options)
             case 'f':
                 options->foreground = 1;
                 break;
+            case 't':
+                options->test = 1;
+                break;
             case 'h':
                 printf("Usage: rinetd-uv [OPTION]\n"
                     "  -c, --conf-file FILE   read configuration from FILE\n"
                     "  -d, --debug            enable debug logging\n"
                     "  -f, --foreground       do not run in the background\n"
                     "  -h, --help             display this help\n"
+                    "  -t, --test             check the configuration and exit (0 if usable, 1 if not)\n"
                     "  -v, --version          display version number\n\n"
                     "Without -c, searches for config in order:\n"
                     "  " RINETD_CONFIG_FILE_YAML "\n"

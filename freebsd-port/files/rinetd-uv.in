@@ -31,4 +31,15 @@ pidfile="/var/run/rinetd-uv.pid"
 
 required_files="${rinetd_uv_config}"
 
+# reload sends SIGHUP, but only after the configuration passed the same check as -t
+extra_commands="reload configtest"
+configtest_cmd="${name}_configtest"
+reload_precmd="${name}_configtest"
+
+rinetd_uv_configtest()
+{
+    echo "Checking ${name} configuration:"
+    ${command} -t -c ${rinetd_uv_config}
+}
+
 run_rc_command "$1"

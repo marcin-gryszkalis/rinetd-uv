@@ -8,6 +8,7 @@ rinetd-uv - internet redirection server
 
 ```
 rinetd-uv [-f] [-d] [-c configuration]
+rinetd-uv -t [-c configuration]
 rinetd-uv -h
 rinetd-uv -v
 ```
@@ -82,6 +83,9 @@ docker run \
 
 **-c** *configuration*
 :   Specify an alternate configuration file.
+
+**-t**
+:   Check the configuration and exit with status 0 if it is usable, 1 if not. The file is loaded exactly as at startup or on a reload - YAML, included files, host name resolution, access rules - but nothing is bound and no PID or log file is written. Run it before sending SIGHUP to learn whether the reload will be accepted. It cannot tell whether the listen addresses are free.
 
 **-d**
 :   Enable debug logging. Shows detailed information about DNS refresh operations, connection failures triggering re-resolution, and other internal operations.
@@ -208,10 +212,10 @@ rules:
 
 **Limitations:**
 
-- Maximum socket path length varies by system (Linux: 107 bytes, BSD: 103, some other systems: 91); an abstract name may be as long (107 bytes after `@` on Linux). A longer path is a configuration error - it is never shortened, which would bind or connect to a different socket
+- Maximum socket path length is one byte less than the system's `sun_path` (Linux: 107 bytes, BSD and macOS: 103, other systems less or more); an abstract name may be one byte longer (107 bytes after `@` on Linux). A longer path is a configuration error - it is never shortened, which would bind or connect to a different socket
 - Unix sockets only support stream mode (SOCK_STREAM); datagram mode (SOCK_DGRAM) or SCTP (SOCK_SEQPACKET) is not supported
 - UDP forwarding cannot use Unix sockets
-- Abstract namespace sockets are Linux-specific and not portable
+- Abstract namespace sockets are Linux-specific; elsewhere a `unix:@` address is a configuration error
 - Windows named pipes support is not tested although underlying libuv declares they are covered, report a bug in case you need it.
 
 #### Per-Rule Options
@@ -958,7 +962,7 @@ rules:
 
 The SIGHUP signal can be used to cause **rinetd-uv** to reload its configuration file.
 
-The new configuration is read, its host names are resolved and its access rules are checked while the current one keeps running. If anything is wrong - a syntax error, an unknown option, a missing included file, a host name that does not resolve, access rules that admit nobody - the whole file is rejected: **rinetd-uv** logs `configuration not reloaded` with the reason and goes on with the current configuration. Only a configuration that passed these checks replaces the running one.
+The new configuration is read, its host names are resolved and its access rules are checked while the current one keeps running. If anything is wrong - a syntax error, an unknown option, a missing included file, a host name that does not resolve, access rules that admit nobody - the whole file is rejected: **rinetd-uv** logs `configuration not reloaded` with the reason and goes on with the current configuration. Only a configuration that passed these checks replaces the running one. `rinetd-uv -t -c FILE` runs the same checks without touching the running daemon.
 
 The listeners are then closed and opened again. A listener that cannot be opened (its address is in use by another program, or no longer exists on the host) is logged with `could not be started` and stays down until the next reload; the other rules work. At startup the same failure stops **rinetd-uv**.
 

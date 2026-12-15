@@ -213,7 +213,8 @@ static int parse_address_string(const char *addr_str, char **host, char **port, 
 
     /* Check for Unix socket */
     if (strncmp(addr_str, "unix:", 5) == 0) {
-        *host = safe_strdup(addr_str, 255, "Unix socket address");
+        /* Only a sanity cap: the real limit is the platform's sun_path (validateUnixSocketPath()) */
+        *host = safe_strdup(addr_str, 4096, "Unix socket address");
         if (!*host) return -1;
         *port = NULL;
         *protocol = 0;
