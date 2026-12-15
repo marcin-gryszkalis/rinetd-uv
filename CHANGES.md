@@ -89,9 +89,8 @@
    - new `max_memory` (default 0 = no limit, `K`/`M`/`G`/`T` suffixes): when the data waiting to be sent for all
      connections together exceeds it, the connection holding the most is closed, logged as a warning and as
      `done-memory-limit` in the connection log
-   - status file (`flow_control` section), text status and the `STATS:` log line show the data waiting to be
-     sent (and its peak), sockets currently not read, how often reading stopped and connections closed by
-     `max_memory`; the `STATS:` line gets three fields at its end
+   - status file (`flow_control` section) and text status show the data waiting to be sent (and its peak),
+     sockets currently not read, how often reading stopped and connections closed by `max_memory`
    - a write cancelled because its connection was closing is no longer logged as `write error: operation canceled`
  * TCP/Unix half-close: when both sides had sent EOF the connection was closed at once, dropping data still
    queued for the slower side - e.g. the end of a response to a client that half-closed after its request and

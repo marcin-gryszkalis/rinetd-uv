@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-15" />
+  <meta name="dcterms.date" content="2026-12-16" />
   <title>rinetd-uv - internet redirection server</title>
   <style>
     /* Default styles provided by pandoc.
@@ -58,7 +58,7 @@
         color: #aaaaaa;
       }
     pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
+    div.sourceCode, :not(pre) > code.sourceCode
       {   }
     @media screen {
     pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
@@ -98,7 +98,7 @@
 <body>
 <header id="title-block-header">
 <h1 class="title">rinetd-uv - internet redirection server</h1>
-<p class="date">2026-12-15</p>
+<p class="date">2026-12-16</p>
 </header>
 <nav id="TOC" role="doc-toc">
 <ul>
@@ -1205,13 +1205,9 @@ RULES
       web-cluster-backend-1: healthy, active=25, total=5000</code></pre>
 <h5 id="log-summary-format">Log Summary Format</h5>
 <p>The periodic log summary outputs a single line with key metrics:</p>
-<pre><code>STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100 pending=1.0M paused=1/420 memlimit=0</code></pre>
+<pre><code>STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100</code></pre>
 <p>Format: <code>conns=active/total</code>, <code>traffic=in/out</code>,
-<code>errors=accept/connect/denied</code>, <code>pending</code> = data
-waiting to be sent, <code>paused=now/total</code> = sockets not read
-because of flow control (now) and how often that happened,
-<code>memlimit</code> = connections closed by
-<code>max_memory</code></p>
+<code>errors=accept/connect/denied</code></p>
 <p>The <code>flow_control</code> values in the status file:
 <code>pending_bytes</code> is the data waiting to be sent (allocated
 buffer size, all connections), <code>pending_bytes_peak</code> its

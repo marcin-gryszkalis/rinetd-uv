@@ -228,13 +228,12 @@ void stats_log_summary(void)
     uint64_t active = globalStats.active_connections_tcp +
                       globalStats.active_connections_udp +
                       globalStats.active_connections_unix;
-    char bytes_in[32], bytes_out[32], pending[32];
+    char bytes_in[32], bytes_out[32];
 
     format_bytes(globalStats.total_bytes_in, bytes_in, sizeof(bytes_in));
     format_bytes(globalStats.total_bytes_out, bytes_out, sizeof(bytes_out));
-    format_bytes(globalStats.pending_bytes, pending, sizeof(pending));
 
-    logInfo("STATS: uptime=%lds conns=%llu/%llu tcp=%llu/%llu udp=%llu/%llu unix=%llu/%llu traffic=%s/%s errors=%llu/%llu/%llu pending=%s paused=%llu/%llu memlimit=%llu\n",
+    logInfo("STATS: uptime=%lds conns=%llu/%llu tcp=%llu/%llu udp=%llu/%llu unix=%llu/%llu traffic=%s/%s errors=%llu/%llu/%llu\n",
             (long)uptime,
             (unsigned long long)active, (unsigned long long)globalStats.total_connections_accepted,
             (unsigned long long)globalStats.active_connections_tcp, (unsigned long long)globalStats.total_connections_tcp,
@@ -243,10 +242,7 @@ void stats_log_summary(void)
             bytes_in, bytes_out,
             (unsigned long long)globalStats.accept_errors,
             (unsigned long long)globalStats.connect_errors,
-            (unsigned long long)globalStats.denied_connections,
-            pending,
-            (unsigned long long)globalStats.paused_streams, (unsigned long long)globalStats.backpressure_pauses,
-            (unsigned long long)globalStats.memory_limit_closed);
+            (unsigned long long)globalStats.denied_connections);
 }
 
 /* JSON string escaping (minimal - handles common cases) */

@@ -756,10 +756,10 @@ RULES
 The periodic log summary outputs a single line with key metrics:
 
 ```
-STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100 pending=1.0M paused=1/420 memlimit=0
+STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100
 ```
 
-Format: `conns=active/total`, `traffic=in/out`, `errors=accept/connect/denied`, `pending` = data waiting to be sent, `paused=now/total` = sockets not read because of flow control (now) and how often that happened, `memlimit` = connections closed by `max_memory`
+Format: `conns=active/total`, `traffic=in/out`, `errors=accept/connect/denied`
 
 The `flow_control` values in the status file: `pending_bytes` is the data waiting to be sent (allocated buffer size, all connections), `pending_bytes_peak` its highest value since start, `paused_streams` the sockets not read now because the other side is behind, `pauses` how often that happened, `memory_limit_closed` the connections closed by `max_memory`; `max_pending_buffers` and `max_memory` are the global settings.
 
