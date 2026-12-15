@@ -73,6 +73,29 @@
      receive the clients' datagrams instead of rinetd-uv
    - two UDP rules on the same port where one listens on the wildcard address (e.g. `0.0.0.0:53` and
      `127.0.0.1:53`), or on the same address and port, are no longer possible: the second bind fails at startup
+ * **INCOMPATIBILITY** flow control for TCP and Unix connections (SAST-2026-12 H1)
+   - data read from one side waited in memory until the other side took it, without limit: a client that did not
+     read (or a slow one, downloading from a fast backend) made rinetd-uv buffer everything the backend sent -
+     400 MB in one second in the SAST test - until it was killed for lack of memory; the same for uploads
+   - now reading from a side stops while `max_pending_buffers` buffers (new option, default 16 = 1 MiB with the
+     default `buffer_size`; global and per rule) wait for the other side, and starts again when half are sent;
+     the kernel socket buffers and TCP then slow the sender down; the limit counts buffers because each read
+     takes a whole buffer however small it is
+   - `max_pending_buffers: 0` restores the old unlimited buffering (warned about at load unless `max_memory` is
+     set)
+   - incompatible: a client that sends a large request without reading the response, to a server that responds
+     while it reads (an echo service), now blocks once the buffers along the way are full - as on a direct
+     connection - where rinetd-uv used to absorb any amount
+   - new `max_memory` (default 0 = no limit, `K`/`M`/`G`/`T` suffixes): when the data waiting to be sent for all
+     connections together exceeds it, the connection holding the most is closed, logged as a warning and as
+     `done-memory-limit` in the connection log
+   - status file (`flow_control` section), text status and the `STATS:` log line show the data waiting to be
+     sent (and its peak), sockets currently not read, how often reading stopped and connections closed by
+     `max_memory`; the `STATS:` line gets three fields at its end
+   - a write cancelled because its connection was closing is no longer logged as `write error: operation canceled`
+ * TCP/Unix half-close: when both sides had sent EOF the connection was closed at once, dropping data still
+   queued for the slower side - e.g. the end of a response to a client that half-closed after its request and
+   read slowly; the connection now closes once everything queued for both sides was sent
  * a reload (SIGHUP) no longer takes the service down when the new configuration is wrong (SAST-2026-12 M4)
    - the file is read, resolved and checked (YAML, includes, host names, access rules) while the current
      configuration keeps running; on any error it is rejected as a whole and the current one stays, logged as
@@ -102,6 +125,8 @@
    instead of the rule's first backend, which it never reached; characters that could break the log format
    are replaced with `_`
  * compile-time `printf` format checking for all logging functions (fixes a `%lld`/`uint64_t` mismatch in a debug message)
+ * test suite: `test_flow_control.py`; the echo transfer helper sends and receives at the same time (it sent everything
+   first, which relied on the unlimited buffering)
  * test suite: `test_acl.py`, `test_dns_refresh.py`; tests still describe rules in the compact line form,
    which the fixture converts to YAML with `tools/conf2yaml.py`
 

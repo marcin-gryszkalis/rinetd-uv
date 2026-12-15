@@ -39,6 +39,10 @@ struct _yaml_config {
     /* Backend connect timeout */
     int connect_timeout;        /* Backend TCP connect timeout in seconds (0 = OS default) */
 
+    /* Flow control */
+    int max_pending_buffers;    /* Buffers per direction before reading stops (0 = no limit) */
+    uint64_t max_memory;        /* Bytes waiting to be sent, all connections (0 = no limit) */
+
     /* DNS multi-IP expansion */
     int dns_multi_ip_expand;    /* Enable DNS multi-IP expansion to backends */
     DnsProtoFilter dns_multi_ip_proto;  /* Protocol filter: ipv4, ipv6, or any */

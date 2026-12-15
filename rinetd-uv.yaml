@@ -25,6 +25,10 @@ global:
   listen_backlog: 128       # TCP listen backlog (1-65535, default: 128)
   max_udp_connections: 5000 # Max UDP connections per rule (1-1000000, default: 5000)
 
+  # Flow control: buffers waiting for one side before reading from the other side stops
+  max_pending_buffers: 16   # 0 = no limit (default: 16, 1 MiB with 64 KiB buffers)
+  # max_memory: 512M        # data waiting to be sent, all connections; largest connection closed above it
+
   # Status reporting
   status:
     enabled: true

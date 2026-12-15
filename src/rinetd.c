@@ -89,6 +89,8 @@ int poolTrimDelay = RINETD_DEFAULT_POOL_TRIM_DELAY;
 int listenBacklog = RINETD_DEFAULT_LISTEN_BACKLOG;
 int maxUdpConnections = RINETD_DEFAULT_MAX_UDP_CONNECTIONS;
 int globalConnectTimeout = RINETD_DEFAULT_CONNECT_TIMEOUT;
+int globalMaxPendingBuffers = RINETD_DEFAULT_MAX_PENDING_BUFFERS;
+uint64_t maxMemory = 0;                    /* bytes waiting to be sent, all connections; 0 = no limit */
 
 static RinetdOptions options = {
     .conf_file = NULL,  /* Will be determined by findConfigFile() if not specified with -c */
@@ -1305,6 +1307,7 @@ static void tcp_server_accept_cb(uv_stream_t *server, int status)
     cnx->coClosing = 0;
     cnx->coLog = logUnknownError;
     cacheServerInfoForLogging(cnx, srv);
+    cnx->maxPendingBuffers = srv->maxPendingBuffers >= 0 ? srv->maxPendingBuffers : globalMaxPendingBuffers;
     cnx->timer_initialized = 0;
 
     /* Load balancing: select backend if rule has multiple backends */
@@ -1606,6 +1609,7 @@ static void unix_server_accept_cb(uv_stream_t *server, int status)
     cnx->coLog = logUnknownError;
     cnx->server = srv;
     cacheServerInfoForLogging(cnx, srv);
+    cnx->maxPendingBuffers = srv->maxPendingBuffers >= 0 ? srv->maxPendingBuffers : globalMaxPendingBuffers;
     cnx->timer_initialized = 0;
 
     /* No IP-based access control for Unix sockets - filesystem permissions apply */
@@ -1795,6 +1799,44 @@ static void tcp_write_cb(uv_write_t *req, int status);
 /* Forward declaration for shutdown callback */
 static void shutdown_cb(uv_shutdown_t *req, int status);
 
+/* ===== Flow control (SAST-2026-12 H1) =====
+   Every read is queued as a write to the other socket. Without a limit a receiver slower than its
+   sender (or one that does not read at all) makes rinetd hold everything the sender sends, and TCP
+   cannot slow the sender down because rinetd keeps reading. So reading from a socket stops while
+   the other socket has max_pending_buffers queued, and starts again when half of them are sent:
+   the data then waits in the kernel socket buffers and the sender's TCP window closes.
+
+   The limit counts buffers, not bytes: every read takes a whole buffer of buffer_size, however
+   few bytes it got, so a sender of small segments would hold far more memory than a byte limit
+   allowed. max_memory caps the buffers of all connections together. */
+
+static void setReadPaused(ConnectionInfo *cnx, Socket *socket, int paused)
+{
+    if (socket->readPaused == paused)
+        return;
+    socket->readPaused = paused;
+    if (!paused) {
+        stats_stream_resumed();
+        return;
+    }
+    stats_stream_paused();
+    /* Once per side: a long transfer to a slow receiver pauses many times */
+    if (++socket->pauseCount == 1)
+        logDebugConn(cnx, "flow control: stopped reading from %s, %d buffers wait to be sent to %s\n",
+                     socket == &cnx->local ? "backend" : "client",
+                     socket == &cnx->local ? cnx->remote.pendingBuffers : cnx->local.pendingBuffers,
+                     socket == &cnx->local ? "client" : "backend");
+}
+
+static uv_stream_t *connectionStream(ConnectionInfo *cnx, Socket const *socket)
+{
+    if (socket == &cnx->local)
+        return cnx->local_handle_type == UV_TCP
+            ? (uv_stream_t*)&cnx->local_uv_handle.tcp : (uv_stream_t*)&cnx->local_uv_handle.pipe;
+    return cnx->remote_handle_type == UV_TCP
+        ? (uv_stream_t*)&cnx->remote_uv_handle.tcp : (uv_stream_t*)&cnx->remote_uv_handle.pipe;
+}
+
 /* Helper: finalize connection statistics and cleanup (called once per connection) */
 static void finalizeConnection(ConnectionInfo *cnx, int logReason)
 {
@@ -1804,6 +1846,16 @@ static void finalizeConnection(ConnectionInfo *cnx, int logReason)
     cnx->coLog = logReason;
     logEvent(cnx, cnx->server, cnx->coLog);
     cnx->coClosing = 1;
+
+    /* The queued writes are cancelled when the handles close, later in this loop iteration. They
+       stop counting now, so that enforceMemoryLimit() does not close more connections than needed;
+       tcp_write_cb() does not subtract them again once coClosing is set. */
+    stats_pending_sub(cnx->pendingBytes);
+    setReadPaused(cnx, &cnx->local, 0);
+    setReadPaused(cnx, &cnx->remote, 0);
+    if (cnx->local.pauseCount || cnx->remote.pauseCount)
+        logDebugConn(cnx, "flow control: reading stopped %llu time(s) from client, %llu time(s) from backend\n",
+                     (unsigned long long)cnx->remote.pauseCount, (unsigned long long)cnx->local.pauseCount);
 
     /* Update global statistics */
     uint64_t bytes_in = cnx->local.totalBytesIn + cnx->remote.totalBytesIn;
@@ -1829,6 +1881,12 @@ static void tryFullClose(ConnectionInfo *cnx)
 {
     /* Only close when both sides have received EOF */
     if (!cnx->local_read_eof || !cnx->remote_read_eof)
+        return;
+
+    /* ...and everything queued for both sides was sent: uv_close() cancels queued writes, which cut off
+       e.g. the end of a response to a slow client that had half-closed first. A shutdown completes
+       only once the writes before it are done. */
+    if (!cnx->shutdown_failed && (!cnx->local_shutdown_done || !cnx->remote_shutdown_done))
         return;
 
     /* Both sides have EOF - finalize stats before closing handles */
@@ -1883,10 +1941,16 @@ static void shutdown_cb(uv_shutdown_t *req, int status)
         logErrorConn(cnx, "shutdown error: %s\n", uv_strerror(status));
     }
 
+    if (req == &cnx->local_shutdown_req)
+        cnx->local_shutdown_done = 1;
+    else
+        cnx->remote_shutdown_done = 1;
+
     /* On error (especially ENOTCONN on FreeBSD Unix sockets), force both EOFs */
     if (status < 0 && status != UV_ECANCELED) {
         cnx->local_read_eof = 1;
         cnx->remote_read_eof = 1;
+        cnx->shutdown_failed = 1;
     }
 
     /* Shutdown complete - check if we can fully close now */
@@ -1901,6 +1965,7 @@ static void handleReadEOF(ConnectionInfo *cnx, Socket *socket,
     int is_local = (socket == &cnx->local);
     int *my_eof = is_local ? &cnx->local_read_eof : &cnx->remote_read_eof;
     int *other_shutdown = is_local ? &cnx->remote_shutdown_sent : &cnx->local_shutdown_sent;
+    int *other_shutdown_done = is_local ? &cnx->remote_shutdown_done : &cnx->local_shutdown_done;
     uv_shutdown_t *shutdown_req = is_local ? &cnx->remote_shutdown_req : &cnx->local_shutdown_req;
 
     /* Mark this side as EOF */
@@ -1909,26 +1974,68 @@ static void handleReadEOF(ConnectionInfo *cnx, Socket *socket,
     /* Stop reading from this side */
     uv_read_stop(stream);
 
-    /* Check if other side already got EOF too */
-    if (cnx->local_read_eof && cnx->remote_read_eof) {
-        /* Both sides done - close everything */
-        tryFullClose(cnx);
-        return;
-    }
-
-    /* Other side still active - send shutdown (FIN) to signal our EOF
-       but keep reading from other side so we can forward to this side's write */
-    if (!*other_shutdown && !uv_is_closing((uv_handle_t*)other_stream)) {
+    /* Pass the EOF on (FIN) once the data queued for the other side is sent, and keep reading
+       from the other side so its data still reaches this one. Also when the other side is at EOF
+       too: the connection then closes when both shutdowns are done (tryFullClose). */
+    if (!*other_shutdown) {
         *other_shutdown = 1;
-        shutdown_req->data = cnx;
-        int ret = uv_shutdown(shutdown_req, other_stream, shutdown_cb);
-        if (ret != 0) {
-            logErrorConn(cnx, "uv_shutdown error: %s\n", uv_strerror(ret));
-            /* Shutdown failed - force close */
-            cnx->local_read_eof = 1;
-            cnx->remote_read_eof = 1;
-            tryFullClose(cnx);
+        if (uv_is_closing((uv_handle_t*)other_stream)) {
+            *other_shutdown_done = 1;
+        } else {
+            shutdown_req->data = cnx;
+            int ret = uv_shutdown(shutdown_req, other_stream, shutdown_cb);
+            if (ret != 0) {
+                logErrorConn(cnx, "uv_shutdown error: %s\n", uv_strerror(ret));
+                /* Shutdown failed - force close */
+                cnx->local_read_eof = 1;
+                cnx->remote_read_eof = 1;
+                cnx->shutdown_failed = 1;
+            }
         }
+    }
+    tryFullClose(cnx);
+}
+
+/* max_memory: close the connections holding the most queued data until the total is within the limit.
+   finalizeConnection() takes a closed connection's buffers off the total at once, so each round sees
+   what is left; a round without a candidate ends the loop even if the accounting were off. */
+static void enforceMemoryLimit(void)
+{
+    while (maxMemory > 0 && globalStats.pending_bytes > maxMemory) {
+        ConnectionInfo *victim = NULL;
+        for (ConnectionInfo *c = connectionListHead; c; c = c->next)
+            if (!c->coClosing && c->pendingBytes > 0 && (!victim || c->pendingBytes > victim->pendingBytes))
+                victim = c;
+        if (!victim)
+            break;
+
+        logWarningConn(victim, "closing connection: %llu bytes wait to be sent, %llu for all connections, more than max_memory %llu\n",
+                       (unsigned long long)victim->pendingBytes, (unsigned long long)globalStats.pending_bytes,
+                       (unsigned long long)maxMemory);
+        stats_memory_limit_closed();
+        finalizeConnection(victim, logMemoryLimit);
+        handleClose(victim, &victim->remote, &victim->local);
+    }
+}
+
+/* Start reading again from a socket stopped by flow control - unless the connection has meanwhile
+   started to close or that side has reached EOF, where reading must stay stopped */
+static void resumeReading(ConnectionInfo *cnx, Socket *socket)
+{
+    setReadPaused(cnx, socket, 0);
+
+    int is_local = (socket == &cnx->local);
+    int initialized = is_local ? cnx->local_handle_initialized : cnx->remote_handle_initialized;
+    int closing = is_local ? cnx->local_handle_closing : cnx->remote_handle_closing;
+    int eof = is_local ? cnx->local_read_eof : cnx->remote_read_eof;
+    uv_stream_t *stream = connectionStream(cnx, socket);
+    if (cnx->coClosing || !initialized || closing || eof || uv_is_closing((uv_handle_t*)stream))
+        return;
+
+    int ret = uv_read_start(stream, alloc_buffer_cb, tcp_read_cb);
+    if (ret != 0) {
+        logErrorConn(cnx, "uv_read_start (flow control) error: %s\n", uv_strerror(ret));
+        handleClose(cnx, socket, is_local ? &cnx->remote : &cnx->local);
     }
 }
 
@@ -2035,6 +2142,26 @@ static void tcp_read_cb(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
     }
 
     /* Buffer and wreq will be freed in tcp_write_cb */
+    other_socket->pendingBuffers++;
+    cnx->pendingBytes += wreq->alloc_size;
+    /* Same condition as the subtraction in tcp_write_cb(), so the total cannot drift */
+    if (!cnx->coClosing)
+        stats_pending_add(wreq->alloc_size);
+
+    if (maxMemory > 0 && globalStats.pending_bytes > maxMemory) {
+        enforceMemoryLimit();
+        if (cnx->coClosing)
+            return;
+    }
+
+    /* uv_write() writes at once when the kernel takes the data, but tcp_write_cb() runs only in the
+       next loop iteration, so pendingBuffers alone also counts data that is already sent. Only data
+       libuv still holds (write queue size > 0) means the receiver is behind. */
+    if (cnx->maxPendingBuffers > 0 && other_socket->pendingBuffers >= cnx->maxPendingBuffers &&
+        uv_stream_get_write_queue_size(other_stream) > 0) {
+        uv_read_stop(stream);
+        setReadPaused(cnx, socket, 1);
+    }
 }
 
 /* TCP write completion callback */
@@ -2047,12 +2174,21 @@ static void tcp_write_cb(uv_write_t *req, int status)
     /* Update statistics */
     wreq->socket->totalBytesOut += wreq->buffer_size;
 
+    Socket *dst = wreq->socket;
+    Socket *src = (dst == &cnx->local) ? &cnx->remote : &cnx->local;
+    dst->pendingBuffers--;
+    cnx->pendingBytes -= wreq->alloc_size;
+    if (!cnx->coClosing)
+        stats_pending_sub(wreq->alloc_size);
+
     /* Return buffer to pool */
     buffer_pool_free(wreq->buffer, wreq->alloc_size);
 
     /* Handle write errors */
     if (status < 0) {
-        logErrorConn(cnx, "write error: %s\n", uv_strerror(status));
+        /* UV_ECANCELED: the handle was closed with writes still queued, nothing to report */
+        if (status != UV_ECANCELED)
+            logErrorConn(cnx, "write error: %s\n", uv_strerror(status));
         /* Determine which socket failed based on handle */
         Socket *socket, *other_socket;
 
@@ -2073,10 +2209,12 @@ static void tcp_write_cb(uv_write_t *req, int status)
         return;
     }
 
-    /* Free the write request */
     free(wreq);
 
-    /* That's it! No flow control, no position tracking - just free and done */
+    /* Resume at half the limit, not at zero: the kernel send buffer still holds data for the
+       receiver, so the link stays busy while new data is read */
+    if (src->readPaused && dst->pendingBuffers <= cnx->maxPendingBuffers / 2)
+        resumeReading(cnx, src);
 }
 
 /* Handle close callback */

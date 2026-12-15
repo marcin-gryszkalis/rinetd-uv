@@ -224,6 +224,10 @@ Per-rule options modify the behavior of individual forwarding rules.
 
 Options are rule-level keys or per-backend keys (in the `connect` list).
 
+##### Flow Control Limit
+
+`max_pending_buffers` can be set per rule; it overrides the global value for the rule's connections (see [Flow Control](#flow-control)).
+
 ##### UDP Timeout
 
 Since UDP is a connectionless protocol, a timeout is necessary or forwarding connections may accumulate with time and exhaust resources. By default, if no data is sent or received on a UDP connection for 10 seconds, the other connection is closed.
@@ -459,6 +463,8 @@ Global options configure server-wide behavior. All settings are optional and hav
 | `dns_multi_ip_expand` | true | Expand backends when DNS returns multiple IPs |
 | `dns_multi_ip_proto` | ipv4 | Protocol filter for DNS expansion: `ipv4`, `ipv6`, or `any` |
 | `connect_timeout` | 0 | Backend TCP connect timeout in seconds (0 = OS default, max 86400) |
+| `max_pending_buffers` | 16 | Buffers waiting to be sent to one side of a connection before reading from the other side stops (0 = no limit, max 1048576), see [Flow Control](#flow-control) |
+| `max_memory` | 0 | Data waiting to be sent, all connections together, in bytes; `K`, `M`, `G`, `T` suffixes allowed (0 = no limit), see [Flow Control](#flow-control) |
 | `pool_min_free` | 64 | Minimum pooled buffers (0-10000) |
 | `pool_max_free` | 1024 | Maximum pooled buffers (1-100000) |
 | `pool_trim_delay` | 60000 | Pool trim delay in milliseconds (100-300000) |
@@ -486,6 +492,10 @@ The buffer size multiplied by the number of concurrent connections determines to
 - `buffer_size: 4096`: ~4 MB memory
 - `buffer_size: 65536`: ~64 MB memory
 
+A connection whose receiver is slower than its sender holds more: up to `max_pending_buffers` buffers per direction (see [Flow Control](#flow-control)).
+
+Small buffers also mean small socket buffers (**rinetd-uv** sizes them from `buffer_size`); a few KB are fine for small datagrams and requests, but slow down bulk TCP transfers considerably.
+
 #### Buffer Pool
 
 **rinetd-uv** uses a dynamic buffer pool to reduce memory allocation overhead. The pool maintains pre-allocated buffers and lazily trims excess memory after burst traffic subsides.
@@ -501,6 +511,32 @@ The buffer size multiplied by the number of concurrent connections determines to
 - **Burst traffic servers:** `pool_min_free: 64` `pool_max_free: 2048` - Handles bursts without thrashing
 - **High traffic servers:** `pool_min_free: 256` `pool_max_free: 4096` - Pre-allocated capacity for sustained load
 - **Memory-constrained:** `pool_max_free: 64` `pool_trim_delay: 10000` - Aggressive memory reclamation
+
+#### Flow Control
+
+Every chunk read from one side of a TCP or Unix connection is queued to be written to the other side. When the receiving side is slower than the sending side - a client on a slow link downloading from a fast backend, or a peer that does not read at all - the queue grows. **rinetd-uv** therefore stops reading from the sending side while `max_pending_buffers` buffers wait for the receiving side, and starts reading again once half of them have been sent. The data then waits in the kernel socket buffers, and TCP slows the sender down, as it would on a direct connection.
+
+This does not slow transfers down: reading stops only when data is already waiting for the receiver, and while the queue drains the kernel socket buffers keep both links busy.
+
+- `max_pending_buffers` (default 16, i.e. 1 MiB with the default `buffer_size`) counts buffers, not bytes: every read takes a whole buffer of `buffer_size` bytes, however few bytes arrived, so the memory a connection holds is at most about 2 x `max_pending_buffers` x `buffer_size` (both directions). It can be set globally and per rule; a rule's value wins.
+- `max_pending_buffers: 0` turns flow control off: data for a slow receiver is buffered without limit (the behaviour before 3.0). Unless `max_memory` is set, this is warned about at startup and reload.
+- `max_memory` (default 0 = no limit) caps the data waiting to be sent for all connections together. When it is exceeded, the connection holding the most such data is closed (logged as a warning and with the result `done-memory-limit` in the connection log), until the total is within the limit again. It is a safety net for many slow connections or for `max_pending_buffers: 0`; it counts the forwarding buffers only, not the rest of the process memory or the kernel socket buffers. A `max_memory` smaller than one connection may hold (2 x `max_pending_buffers` x `buffer_size`) is warned about.
+
+```yaml
+global:
+  max_pending_buffers: 16     # 1 MiB per direction with 64 KiB buffers
+  max_memory: 512M            # close the largest connection above 512 MiB in total
+
+rules:
+  - name: bulk
+    bind: "0.0.0.0:9000/tcp"
+    connect: "10.1.1.5:9000/tcp"
+    max_pending_buffers: 64   # absorbs longer bursts of a fast backend
+```
+
+UDP is not covered: a datagram is sent when it arrives, and only when the kernel cannot take it at once does it wait in a send queue, which these settings do not limit.
+
+The status file and the log summary show the data waiting to be sent, the number of sockets currently not read because of flow control, how often reading was stopped and how many connections `max_memory` closed (see [Status Reporting](#status-reporting)).
 
 #### DNS Configuration
 
@@ -583,6 +619,8 @@ By default, **rinetd-uv** does not produce a log file. To activate logging, set 
 - Bytes sent to client
 - Result message
 
+The result message of a closed connection is `done-local-closed` (the backend closed first), `done-remote-closed` (the client closed first) or `done-memory-limit` (closed because `max_memory` was exceeded, see [Flow Control](#flow-control)).
+
 A connection refused by the access rules never reaches a backend, so its entry names the forwarding rule instead: the forwarded-to host is the rule `name` and the port is `0`. In that field whitespace, control and non-ASCII characters, `/`, `"` and `\` are replaced with `_`, so a rule name cannot break the log format.
 
 To activate web server-style "common log format" logging, enable `log_common`.
@@ -637,6 +675,15 @@ The JSON status file includes:
     "allocs_from_pool": 50000,
     "allocs_from_malloc": 100
   },
+  "flow_control": {
+    "max_pending_buffers": 16,
+    "max_memory": 536870912,
+    "pending_bytes": 1048576,
+    "pending_bytes_peak": 8388608,
+    "paused_streams": 1,
+    "pauses": 420,
+    "memory_limit_closed": 0
+  },
   "servers": 5,
   "rules": [
     {
@@ -689,6 +736,11 @@ BUFFER POOL
 Buffer size: 65536
 Free buffers: 128
 
+FLOW CONTROL
+Pending: 1.0M (peak 8.0M)
+Paused streams: 1 (pauses: 420)
+Closed by max_memory: 0
+
 SERVERS
 Count: 5
 
@@ -704,10 +756,12 @@ RULES
 The periodic log summary outputs a single line with key metrics:
 
 ```
-STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100
+STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100 pending=1.0M paused=1/420 memlimit=0
 ```
 
-Format: `conns=active/total`, `traffic=in/out`, `errors=accept/connect/denied`
+Format: `conns=active/total`, `traffic=in/out`, `errors=accept/connect/denied`, `pending` = data waiting to be sent, `paused=now/total` = sockets not read because of flow control (now) and how often that happened, `memlimit` = connections closed by `max_memory`
+
+The `flow_control` values in the status file: `pending_bytes` is the data waiting to be sent (allocated buffer size, all connections), `pending_bytes_peak` its highest value since start, `paused_streams` the sockets not read now because the other side is behind, `pauses` how often that happened, `memory_limit_closed` the connections closed by `max_memory`; `max_pending_buffers` and `max_memory` are the global settings.
 
 ##### Security Considerations
 
@@ -880,6 +934,10 @@ global:
   listen_backlog: 128       # TCP listen backlog (1-65535, default: 128)
   max_udp_connections: 5000 # Max UDP connections per rule (1-1000000, default: 5000)
 
+  # Flow control
+  max_pending_buffers: 16   # Buffers waiting per direction before reading stops (0 = no limit, default: 16)
+  max_memory: 512M          # Data waiting to be sent, all connections (0 = no limit, default: 0)
+
   # Status reporting
   status:
     enabled: true
@@ -988,7 +1046,7 @@ The server redirected to is not able to identify the host the client really came
 
 Two rules with the same effective source ip/port and different destination ip/port are not allowed. Such a configuration is rejected when it is loaded. Note that `0.0.0.0` (IPv4) and `::` (IPv6) effectively mean the same (both would bind to "any" address). Checking may also fail on edge cases like unix: sockets accessed via symlink.
 
-**rinetd-uv** does not implement backpressure (flow control) between the client and backend connections. If one endpoint sends data faster than the other endpoint can receive it, the data waiting to be forwarded will queue up in memory. In extreme cases (e.g., a fast sender paired with a very slow or stalled receiver), this can lead to unbounded memory growth. This is generally not a problem for well-behaved clients and backends, but could be exploited in adversarial scenarios where an attacker deliberately sends data rapidly while receiving slowly.
+A peer that stops reading keeps its connection open: flow control stops the other side instead of buffering, so the connection costs a file descriptor pair and kernel socket buffers but no growing memory. There is no idle or stall timeout for TCP connections yet.
 
 ### Incompatibilities
 
@@ -1000,6 +1058,7 @@ Two rules with the same effective source ip/port and different destination ip/po
 - since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the `*` and `?` wildcards of the original **rinetd** are rejected at startup (see [Pattern Syntax](#pattern-syntax) for replacements)
 - since 3.0 a UDP backend must reply from the address and port it was sent to; replies from anywhere else are dropped (see [UDP Timeout](#udp-timeout))
 - since 3.0 UDP listeners do not use `SO_REUSEADDR`, so another process cannot take over their port; as a consequence two UDP rules cannot share a port when one of them listens on the wildcard address (e.g. `0.0.0.0` and `127.0.0.1` on the same port)
+- since 3.0 TCP and Unix connections have flow control: at most `max_pending_buffers` buffers (default 16, 1 MiB with the default `buffer_size`) wait for each side, then reading from the other side stops until they are sent (see [Flow Control](#flow-control)). Before, data for a slow receiver was buffered without limit. A client that sends a large request without reading the response, to a server that responds while it reads (e.g. an echo service), now blocks once the buffers along the way are full - as it would on a direct connection; previously **rinetd-uv** absorbed any amount. `max_pending_buffers: 0` restores the old behaviour
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.
 
 ## PERFORMANCE NOTES

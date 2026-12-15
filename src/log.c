@@ -42,6 +42,7 @@ char const *logMessages[] = {
     "allowed",
     "not-allowed",
     "denied",
+    "done-memory-limit",
 };
 
 /* Log file configuration (set by config parser) */

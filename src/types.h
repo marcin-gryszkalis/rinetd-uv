@@ -47,6 +47,7 @@ typedef enum {
     logAllowed,
     logNotAllowed,
     logDenied,
+    logMemoryLimit,     /* closed because max_memory was exceeded */
 } LogEventCode;
 
 /* Load balancing algorithm types */
@@ -178,6 +179,7 @@ struct _rule_info {
     DnsTarget **dns_targets;            /* Backend names re-resolved periodically */
     int dns_target_count;
     int socketMode;                     /* Unix socket file permissions (octal, 0 = use default) */
+    int max_pending_buffers;            /* Flow control limit, buffers per direction; -1 = global, 0 = off */
 };
 
 struct _server_info {
@@ -221,7 +223,8 @@ struct _server_info {
     int keepalive;
     /* Backend connect timeout in seconds (0 = OS default) */
     int connectTimeout;
-
+    /* Flow control limit of the rule, buffers per direction (-1 = global, 0 = off) */
+    int maxPendingBuffers;
 
     /* Load balancing: link to parent rule (NULL for legacy config) */
     RuleInfo *rule;
@@ -232,8 +235,12 @@ struct _socket
 {
     SOCKET fd;
     int family, protocol;
-    /* Statistics only - no buffer management */
     uint64_t totalBytesIn, totalBytesOut;
+    /* Flow control (TCP and Unix streams): buffers queued for writing TO this socket, and whether
+       reading FROM this socket is stopped because the other socket has too many of them */
+    int pendingBuffers;
+    int readPaused;
+    uint64_t pauseCount;
 };
 
 /* TCP Write request data - holds buffer and connection info */
@@ -290,6 +297,9 @@ struct _connection_info
     int remote_shutdown_sent;   /* Called uv_shutdown() on remote */
     uv_shutdown_t local_shutdown_req;   /* Shutdown request for local */
     uv_shutdown_t remote_shutdown_req;  /* Shutdown request for remote */
+    int local_shutdown_done;    /* shutdown of local completed: everything queued for it was sent */
+    int remote_shutdown_done;   /* shutdown of remote completed */
+    int shutdown_failed;        /* a shutdown failed: close without waiting for the other one */
 
     /* libuv timer for UDP timeouts */
     uv_timer_t timeout_timer;
@@ -329,6 +339,10 @@ struct _connection_info
     /* UDP: address the backend socket is connected to (AF_UNSPEC while not connected) */
     struct sockaddr_storage udp_peer;
     int udp_error_logged;                   /* backend error already reported for this session */
+
+    /* Flow control, fixed when the connection is accepted: a reload does not change it */
+    int maxPendingBuffers;                  /* buffers per direction, 0 = no limit */
+    uint64_t pendingBytes;                  /* both directions, allocated size of the queued buffers */
 };
 
 /* Option parsing */

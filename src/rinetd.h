@@ -24,6 +24,9 @@ static int const RINETD_DEFAULT_POOL_MIN_FREE = 64;
 static int const RINETD_DEFAULT_POOL_MAX_FREE = 1024;
 static int const RINETD_DEFAULT_POOL_TRIM_DELAY = 60000;
 static int const RINETD_DEFAULT_CONNECT_TIMEOUT = 0;
+/* 16 x the default 64 KiB buffer = 1 MiB waiting per direction before reading stops */
+static int const RINETD_DEFAULT_MAX_PENDING_BUFFERS = 16;
+static int const RINETD_MAX_PENDING_BUFFERS_LIMIT = 1048576;
 
 static int const RINETD_CLEANUP_MAX_ITERATIONS = 1000;
 
@@ -55,6 +58,8 @@ extern int poolTrimDelay;
 extern int listenBacklog;
 extern int maxUdpConnections;
 extern int globalConnectTimeout;
+extern int globalMaxPendingBuffers;
+extern uint64_t maxMemory;
 
 /* libuv event loop */
 extern uv_loop_t *main_loop;

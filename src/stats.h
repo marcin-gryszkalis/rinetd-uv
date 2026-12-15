@@ -53,6 +53,13 @@ struct _global_stats {
     uint64_t accept_errors;
     uint64_t connect_errors;
     uint64_t denied_connections;
+
+    /* Flow control (TCP and Unix streams) */
+    uint64_t pending_bytes;         /* buffers queued for sending, all open connections */
+    uint64_t pending_bytes_peak;    /* highest pending_bytes since start */
+    uint64_t paused_streams;        /* sockets not read now because the other side is behind */
+    uint64_t backpressure_pauses;   /* lifetime count of such pauses */
+    uint64_t memory_limit_closed;   /* connections closed because max_memory was exceeded */
 };
 
 /* Global statistics instance */
@@ -103,3 +110,11 @@ void stats_error_accept(void);
 
 /* Called when connect() to backend fails */
 void stats_error_connect(void);
+
+/* Flow control: buffers queued for or released from sending, reading stopped or resumed,
+   connection closed by max_memory */
+void stats_pending_add(uint64_t bytes);
+void stats_pending_sub(uint64_t bytes);
+void stats_stream_paused(void);
+void stats_stream_resumed(void);
+void stats_memory_limit_closed(void);

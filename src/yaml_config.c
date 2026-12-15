@@ -14,6 +14,7 @@
 #include <string.h>
 #include <strings.h>
 #include <errno.h>
+#include <ctype.h>
 #include <arpa/inet.h>
 #include <yaml.h>
 #if !_WIN32
@@ -168,6 +169,60 @@ static int parse_int_strict(const char *s, int min_val, int max_val, const char 
         return -1;
     }
     return (int)val;
+}
+
+/* Flow control settings that leave memory unbounded, or limits that work against each other, are
+   valid - the operator may want exactly that - but are pointed out at every load (and by -t) */
+static void warn_flow_control(YamlConfig const *config)
+{
+    if (config->max_memory == 0) {
+        if (config->max_pending_buffers == 0)
+            logWarning("max_pending_buffers is 0 and max_memory is not set: data for a receiver slower than its sender is buffered without limit\n");
+        for (int i = 0; i < config->rule_count; i++) {
+            RuleInfo const *rule = &config->rules[i];
+            if (rule->max_pending_buffers == 0 && config->max_pending_buffers != 0)
+                logWarning("rule '%s': max_pending_buffers is 0 and max_memory is not set: data for a receiver slower than its sender is buffered without limit\n",
+                           rule->name ? rule->name : "unnamed");
+        }
+        return;
+    }
+
+    /* Both directions of one connection may hold max_pending_buffers each */
+    uint64_t per_connection = 2 * (uint64_t)config->max_pending_buffers * (uint64_t)config->buffer_size;
+    if (config->max_memory < per_connection)
+        logWarning("max_memory (%llu bytes) is less than one connection may hold with max_pending_buffers %d (%llu bytes): connections are closed before flow control stops them\n",
+                   (unsigned long long)config->max_memory, config->max_pending_buffers,
+                   (unsigned long long)per_connection);
+}
+
+/* Byte count with an optional binary suffix K, M, G or T ("512M"). Digits only: strtoull would
+   accept "-1" and wrap it to the largest value. Returns -1 on error, with error_msg set. */
+static int parse_size_strict(const char *s, uint64_t *out, const char *field_name, char *error_msg,
+                             size_t error_msg_size)
+{
+    if (!s || !isdigit((unsigned char)*s)) {
+        snprintf(error_msg, error_msg_size, "Invalid value for %s: '%s' (must be a number of bytes, optionally with K, M, G or T)",
+                 field_name, s ? s : "");
+        return -1;
+    }
+    char *end;
+    errno = 0;
+    unsigned long long val = strtoull(s, &end, 10);
+    unsigned shift = 0;
+    switch (toupper((unsigned char)*end)) {
+        case 'K': shift = 10; end++; break;
+        case 'M': shift = 20; end++; break;
+        case 'G': shift = 30; end++; break;
+        case 'T': shift = 40; end++; break;
+    }
+    /* At most 2^62: the total is compared and summed in uint64_t, which must not wrap */
+    if (*end != '\0' || errno == ERANGE || val > (UINT64_C(1) << (62 - shift))) {
+        snprintf(error_msg, error_msg_size, "Invalid value for %s: '%s' (must be a number of bytes, optionally with K, M, G or T)",
+                 field_name, s);
+        return -1;
+    }
+    *out = (uint64_t)val << shift;
+    return 0;
 }
 
 /* Helper: parse boolean */
@@ -339,6 +394,7 @@ static int add_listener_to_rule(ParserContext *ctx, const char *bind_str)
     srv->rule = rule;
     srv->keepalive = rule->keepalive;
     srv->connectTimeout = rule->connect_timeout;
+    srv->maxPendingBuffers = rule->max_pending_buffers;
     srv->serverTimeout = rule->timeout > 0 ? rule->timeout : RINETD_DEFAULT_UDP_TIMEOUT;
     srv->socketMode = rule->socketMode;
     srv->fd = -1;
@@ -781,6 +837,7 @@ static int finalize_rule(ParserContext *ctx)
         ServerInfo *srv = rule->listeners[i];
         srv->keepalive = rule->keepalive;
         srv->connectTimeout = rule->connect_timeout;
+        srv->maxPendingBuffers = rule->max_pending_buffers;
         srv->serverTimeout = rule->timeout > 0 ? rule->timeout : RINETD_DEFAULT_UDP_TIMEOUT;
         srv->socketMode = rule->socketMode;
     }
@@ -997,6 +1054,20 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 } else {
                     ctx->config->connect_timeout = val;
                 }
+            } else if (strcmp(ctx->current_key, "max_pending_buffers") == 0) {
+                val = parse_int_strict(value, 0, RINETD_MAX_PENDING_BUFFERS_LIMIT, "max_pending_buffers", err_msg,
+                                       sizeof(err_msg));
+                if (val < 0) {
+                    logError("%s\n", err_msg);
+                    ctx->error = 1;
+                } else {
+                    ctx->config->max_pending_buffers = val;
+                }
+            } else if (strcmp(ctx->current_key, "max_memory") == 0) {
+                if (parse_size_strict(value, &ctx->config->max_memory, "max_memory", err_msg, sizeof(err_msg)) != 0) {
+                    logError("%s\n", err_msg);
+                    ctx->error = 1;
+                }
             } else if (strcmp(ctx->current_key, "dns_multi_ip_expand") == 0) {
                 ctx->config->dns_multi_ip_expand = parse_bool(value, 1);
             } else if (strcmp(ctx->current_key, "dns_multi_ip_proto") == 0) {
@@ -1091,6 +1162,12 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 int val = parse_int_strict(value, 0, 86400, "connect_timeout", err_msg, sizeof(err_msg));
                 if (val < 0) { logError("%s\n", err_msg); ctx->error = 1; }
                 else ctx->current_rule->connect_timeout = val;
+            } else if (strcmp(ctx->current_key, "max_pending_buffers") == 0) {
+                char err_msg[256];
+                int val = parse_int_strict(value, 0, RINETD_MAX_PENDING_BUFFERS_LIMIT, "max_pending_buffers", err_msg,
+                                           sizeof(err_msg));
+                if (val < 0) { logError("%s\n", err_msg); ctx->error = 1; }
+                else ctx->current_rule->max_pending_buffers = val;
             } else if (strcmp(ctx->current_key, "mode") == 0) {
                 /* Parse octal mode like "0660" */
                 char *end;
@@ -1403,6 +1480,7 @@ static int process_event(ParserContext *ctx, yaml_event_t *event)
                         return -1;
                     }
                     lb_rule_init(ctx->current_rule);
+                    ctx->current_rule->max_pending_buffers = -1;
                     ctx->state = STATE_RULE;
                     return 0;
                 case STATE_BACKENDS:
@@ -1846,6 +1924,9 @@ YamlConfig *yaml_config_parse(const char *filename)
     /* Backend connect timeout */
     config->connect_timeout = RINETD_DEFAULT_CONNECT_TIMEOUT;
 
+    config->max_pending_buffers = RINETD_DEFAULT_MAX_PENDING_BUFFERS;
+    config->max_memory = 0;
+
     /* DNS multi-IP expansion (enabled by default for YAML) */
     config->dns_multi_ip_expand = 1;
     config->dns_multi_ip_proto = DNS_PROTO_IPV4;  /* Default: IPv4 only */
@@ -1983,6 +2064,8 @@ YamlConfig *yaml_config_parse(const char *filename)
         }
     }
 
+    warn_flow_control(config);
+
     /* Put the global access rules in front of the per-rule ones (whose positions shift by
        as many) */
     if (config->global_rules_count > 0) {
@@ -2060,6 +2143,8 @@ void yaml_config_apply_globals(YamlConfig *config)
     bufferSize = config->buffer_size;
     globalDnsRefreshPeriod = config->dns_refresh;
     globalConnectTimeout = config->connect_timeout;
+    globalMaxPendingBuffers = config->max_pending_buffers;
+    maxMemory = config->max_memory;
     maxUdpConnections = config->max_udp_connections;
     listenBacklog = config->listen_backlog;
     poolMinFree = config->pool_min_free;

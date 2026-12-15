@@ -228,12 +228,13 @@ void stats_log_summary(void)
     uint64_t active = globalStats.active_connections_tcp +
                       globalStats.active_connections_udp +
                       globalStats.active_connections_unix;
-    char bytes_in[32], bytes_out[32];
+    char bytes_in[32], bytes_out[32], pending[32];
 
     format_bytes(globalStats.total_bytes_in, bytes_in, sizeof(bytes_in));
     format_bytes(globalStats.total_bytes_out, bytes_out, sizeof(bytes_out));
+    format_bytes(globalStats.pending_bytes, pending, sizeof(pending));
 
-    logInfo("STATS: uptime=%lds conns=%llu/%llu tcp=%llu/%llu udp=%llu/%llu unix=%llu/%llu traffic=%s/%s errors=%llu/%llu/%llu\n",
+    logInfo("STATS: uptime=%lds conns=%llu/%llu tcp=%llu/%llu udp=%llu/%llu unix=%llu/%llu traffic=%s/%s errors=%llu/%llu/%llu pending=%s paused=%llu/%llu memlimit=%llu\n",
             (long)uptime,
             (unsigned long long)active, (unsigned long long)globalStats.total_connections_accepted,
             (unsigned long long)globalStats.active_connections_tcp, (unsigned long long)globalStats.total_connections_tcp,
@@ -242,7 +243,10 @@ void stats_log_summary(void)
             bytes_in, bytes_out,
             (unsigned long long)globalStats.accept_errors,
             (unsigned long long)globalStats.connect_errors,
-            (unsigned long long)globalStats.denied_connections);
+            (unsigned long long)globalStats.denied_connections,
+            pending,
+            (unsigned long long)globalStats.paused_streams, (unsigned long long)globalStats.backpressure_pauses,
+            (unsigned long long)globalStats.memory_limit_closed);
 }
 
 /* JSON string escaping (minimal - handles common cases) */
@@ -392,6 +396,15 @@ static char *generate_json_status(void)
         "    \"allocs_from_pool\": %llu,\n"
         "    \"allocs_from_malloc\": %llu\n"
         "  },\n"
+        "  \"flow_control\": {\n"
+        "    \"max_pending_buffers\": %d,\n"
+        "    \"max_memory\": %llu,\n"
+        "    \"pending_bytes\": %llu,\n"
+        "    \"pending_bytes_peak\": %llu,\n"
+        "    \"paused_streams\": %llu,\n"
+        "    \"pauses\": %llu,\n"
+        "    \"memory_limit_closed\": %llu\n"
+        "  },\n"
         "  \"servers\": %d",
         timestamp,
 #ifdef PACKAGE_VERSION
@@ -417,6 +430,13 @@ static char *generate_json_status(void)
         pool_stats.current_free,
         (unsigned long long)pool_stats.allocs_from_pool,
         (unsigned long long)pool_stats.allocs_from_malloc,
+        globalMaxPendingBuffers,
+        (unsigned long long)maxMemory,
+        (unsigned long long)globalStats.pending_bytes,
+        (unsigned long long)globalStats.pending_bytes_peak,
+        (unsigned long long)globalStats.paused_streams,
+        (unsigned long long)globalStats.backpressure_pauses,
+        (unsigned long long)globalStats.memory_limit_closed,
         seTotal);
 
     /* Add per-rule statistics if using YAML config */
@@ -550,6 +570,9 @@ static char *generate_text_status(void)
     char bytes_in[32], bytes_out[32];
     format_bytes(globalStats.total_bytes_in, bytes_in, sizeof(bytes_in));
     format_bytes(globalStats.total_bytes_out, bytes_out, sizeof(bytes_out));
+    char pending[32], pending_peak[32];
+    format_bytes(globalStats.pending_bytes, pending, sizeof(pending));
+    format_bytes(globalStats.pending_bytes_peak, pending_peak, sizeof(pending_peak));
 
     /* Get buffer pool stats */
     BufferPoolStats pool_stats;
@@ -582,6 +605,11 @@ static char *generate_text_status(void)
         "Buffer size: %d\n"
         "Free buffers: %d\n"
         "\n"
+        "FLOW CONTROL\n"
+        "Pending: %s (peak %s)\n"
+        "Paused streams: %llu (pauses: %llu)\n"
+        "Closed by max_memory: %llu\n"
+        "\n"
         "SERVERS\n"
         "Count: %d\n",
         timestamp,
@@ -604,6 +632,10 @@ static char *generate_text_status(void)
         (unsigned long long)globalStats.denied_connections,
         pool_stats.buffer_size,
         pool_stats.current_free,
+        pending, pending_peak,
+        (unsigned long long)globalStats.paused_streams,
+        (unsigned long long)globalStats.backpressure_pauses,
+        (unsigned long long)globalStats.memory_limit_closed,
         seTotal);
 
     /* Add per-rule statistics if using YAML config */
@@ -862,4 +894,33 @@ void stats_error_accept(void)
 void stats_error_connect(void)
 {
     globalStats.connect_errors++;
+}
+
+void stats_pending_add(uint64_t bytes)
+{
+    globalStats.pending_bytes += bytes;
+    if (globalStats.pending_bytes > globalStats.pending_bytes_peak)
+        globalStats.pending_bytes_peak = globalStats.pending_bytes;
+}
+
+void stats_pending_sub(uint64_t bytes)
+{
+    globalStats.pending_bytes = globalStats.pending_bytes > bytes ? globalStats.pending_bytes - bytes : 0;
+}
+
+void stats_stream_paused(void)
+{
+    globalStats.paused_streams++;
+    globalStats.backpressure_pauses++;
+}
+
+void stats_stream_resumed(void)
+{
+    if (globalStats.paused_streams > 0)
+        globalStats.paused_streams--;
+}
+
+void stats_memory_limit_closed(void)
+{
+    globalStats.memory_limit_closed++;
 }

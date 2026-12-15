@@ -540,7 +540,10 @@ def run_transfer(listen_proto, listen_addr, size, chunk_size, seed, deadline=Non
             if own_socket:
                 s.close()
     else:
-        # TCP/Unix: simple sequential send-then-receive (no threads needed)
+        # TCP/Unix: send in a thread while receiving. Sending everything first works only while
+        # the whole echo fits in the buffers along the way; since rinetd-uv has flow control (3.0)
+        # it no longer buffers without limit, so larger transfers would block - as they would
+        # against the echo server directly.
         family = socket.AF_INET if isinstance(listen_addr, tuple) else socket.AF_UNIX
         with socket.socket(family, socket.SOCK_STREAM) as s:
             s.settimeout(DEFAULT_TIMEOUT)
@@ -549,35 +552,54 @@ def run_transfer(listen_proto, listen_addr, size, chunk_size, seed, deadline=Non
             except Exception as e:
                 return False, f"Connect failed: {e}"
 
-            # Generate and send data
-            stream = SeededRandomStream(seed, size)
-            bytes_sent = 0
-            while bytes_sent < size:
-                chunk = stream.read(chunk_size)
-                if not chunk:
-                    break
-                try:
-                    s.sendall(chunk)
-                    bytes_sent += len(chunk)
-                except Exception as e:
-                    return False, f"Send failed after {bytes_sent} bytes: {e}"
+            send_error = []
+
+            def sender():
+                stream = SeededRandomStream(seed, size)
+                bytes_sent = 0
+                while bytes_sent < size:
+                    chunk = stream.read(chunk_size)
+                    if not chunk:
+                        break
+                    try:
+                        s.sendall(chunk)
+                        bytes_sent += len(chunk)
+                    except Exception as e:
+                        send_error.append(f"Send failed after {bytes_sent} bytes: {e}")
+                        return
+
+            t = threading.Thread(target=sender, daemon=True)
+            t.start()
 
             # Receive and verify - use same seed for verification
             verify_stream = SeededRandomStream(seed, size)
             bytes_received = 0
-            while bytes_received < size:
-                try:
-                    chunk = s.recv(chunk_size)
-                except socket.timeout:
-                    return False, f"Receive timeout after {bytes_received}/{size} bytes"
-                if not chunk:
-                    return False, f"Connection closed after {bytes_received}/{size} bytes"
+            try:
+                while bytes_received < size:
+                    try:
+                        chunk = s.recv(chunk_size)
+                    except socket.timeout:
+                        return False, f"Receive timeout after {bytes_received}/{size} bytes"
+                    except OSError as e:
+                        return False, send_error[0] if send_error else f"Receive failed: {e}"
+                    if not chunk:
+                        return False, send_error[0] if send_error else f"Connection closed after {bytes_received}/{size} bytes"
 
-                expected = verify_stream.read(len(chunk))
-                if chunk != expected:
-                    return False, f"Data mismatch at offset {bytes_received}"
-                bytes_received += len(chunk)
+                    expected = verify_stream.read(len(chunk))
+                    if chunk != expected:
+                        return False, f"Data mismatch at offset {bytes_received}"
+                    bytes_received += len(chunk)
+            finally:
+                if t.is_alive():
+                    # Wakes a sender blocked in sendall() when the receive side gave up
+                    try:
+                        s.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                t.join(timeout=10)
 
+            if send_error:
+                return False, send_error[0]
             return True, None
 
 

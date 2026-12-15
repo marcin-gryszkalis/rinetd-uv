@@ -155,6 +155,8 @@ Multidimensional parametrized tests covering all combinations of protocols, serv
 
 Each test runs transfers for 10 seconds with the specified parameters, verifying data integrity using seeded random streams.
 
+In echo mode the TCP/Unix client sends from a thread while it receives: sending everything first only works while the whole echo fits in the buffers along the way, and rinetd-uv's flow control (see `test_flow_control.py`) does not buffer more than `max_pending_buffers` per direction.
+
 **Example:**
 - With parallelism=5: Creates 5 dedicated backend servers, 5 rinetd rules, 5 clients
 - All 5 pairs run simultaneously for 10 seconds
@@ -381,6 +383,21 @@ Who may send datagrams into rinetd's UDP sockets (SAST-2026-12 H5 and M6).
 | `test_dead_backend_reported_once_and_session_survives` | ICMP port unreachable is logged once per session; the session works once the backend is up |
 | `test_listener_port_cannot_be_taken_over` | Another socket with `SO_REUSEADDR` cannot bind the listener's port, on the same or the wildcard address |
 
+### test_flow_control.py - Flow Control Tests
+
+Memory held for slow receivers (SAST-2026-12 H1): `max_pending_buffers` and `max_memory`. Memory is measured as the RSS of the rinetd process (`ps`).
+
+| Test | Description |
+|------|-------------|
+| `test_non_reading_client_does_not_grow_memory` | 512 MiB download to a client that does not read: RSS stays below 64 MiB, reading resumes intact once the client reads |
+| `test_backend_that_does_not_read_stops_the_client` | Upload direction: the client's sends block instead of rinetd buffering |
+| `test_slow_reader_gets_everything` | A client slower than the backend gets the whole stream, in order, through many pauses |
+| `test_both_directions_with_half_close` | Echo with both directions limited and a client half-close |
+| `test_zero_means_no_limit` | `max_pending_buffers: 0` buffers without limit and is warned about |
+| `test_rule_limit_overrides_global` | A rule's `max_pending_buffers` wins over the global one |
+| `test_max_memory_closes_the_largest_connection` | Above `max_memory` the connection holding the data is closed (`done-memory-limit`), another one keeps working |
+| `TestConfiguration` | Accepted and rejected values (via `-t`), warnings for unbounded settings and a `max_memory` below one connection |
+
 ### test_lb.py - Load Balancing Feature Tests
 
 Tests for YAML-based load balancing features including many:many forwarding, algorithms, health checking, and affinity.
@@ -456,6 +473,7 @@ test_suite/
 ├── test_leaks.py         # Valgrind leak detection tests
 ├── test_reload.py        # SIGHUP reload tests
 ├── test_error_handling.py # Error recovery tests
+├── test_flow_control.py  # Flow control (max_pending_buffers, max_memory)
 ├── test_big.py           # Very large transfer tests (1:1 architecture)
 ├── requirements.txt      # Python dependencies
 ├── VALGRIND.md           # Valgrind integration documentation
