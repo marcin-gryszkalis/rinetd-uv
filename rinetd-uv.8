@@ -881,21 +881,27 @@ T}
 The buffer size used for I/O operations can be configured globally.
 This affects memory usage and performance characteristics.
 .PP
-If it\(cqs expected that large UDP datagrams are to be processed make
-sure that \f[CR]buffer_size\f[R] is large enough to fit whole datagram
-(theoretical maximum datagram size is 64KB).
+A UDP datagram is read into one buffer, so \f[CR]buffer_size\f[R] is
+also the longest datagram \f[B]rinetd\-uv\f[R] forwards.
+A longer one is dropped \- forwarded cut short, the receiver would take
+the part that fit for the whole message.
+Drops are counted (\f[CR]udp_oversized\f[R] in the status file) and
+logged as a warning, at most once a minute with the number dropped in
+between.
+At load, a \f[CR]buffer_size\f[R] below 65527 bytes (the largest UDP
+datagram) with UDP rules is noted in the log.
 Note that on FreeBSD it is required to set sysctl
 \f[CR]net.inet.udp.maxdgram=65535\f[R] because default value is 9216 on
 modern versions.
 .PP
 \f[B]Recommendations:\f[R] \- \f[B]DNS proxy (small packets):\f[R]
 \f[CR]buffer_size: 4096\f[R] \- Reduces memory usage (standard DNS
-packets are limited to 512 bytes but EDNS0 extension allows up to 4KB)
-\- \f[B]HTTP proxy (medium packets):\f[R] \f[CR]buffer_size: 32768\f[R]
-\- Balanced performance \- \f[B]High throughput:\f[R]
-\f[CR]buffer_size: 131072\f[R] \- Maximum performance (if memory allows)
-\- \f[B]Memory\-constrained systems:\f[R] \f[CR]buffer_size: 4096\f[R]
-\- Minimum practical size
+packets are limited to 512 bytes but EDNS0 extension allows up to 4KB; a
+longer datagram is dropped, see above) \- \f[B]HTTP proxy (medium
+packets):\f[R] \f[CR]buffer_size: 32768\f[R] \- Balanced performance \-
+\f[B]High throughput:\f[R] \f[CR]buffer_size: 131072\f[R] \- Maximum
+performance (if memory allows) \- \f[B]Memory\-constrained systems:\f[R]
+\f[CR]buffer_size: 4096\f[R] \- Minimum practical size
 .PP
 The buffer size multiplied by the number of concurrent connections
 determines total memory usage.
@@ -1173,7 +1179,8 @@ The JSON status file includes:
   \(dqerrors\(dq: {
     \(dqaccept\(dq: 0,
     \(dqconnect\(dq: 15,
-    \(dqdenied\(dq: 100
+    \(dqdenied\(dq: 100,
+    \(dqudp_oversized\(dq: 0
   },
   \(dqbuffer_pool\(dq: {
     \(dqbuffer_size\(dq: 65536,
@@ -1235,6 +1242,7 @@ ERRORS
 Accept: 0
 Connect: 15
 Denied: 100
+UDP oversized (dropped): 0
 
 BUFFER POOL
 Buffer size: 65536
@@ -1263,6 +1271,9 @@ STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic
 .PP
 Format: \f[CR]conns=active/total\f[R], \f[CR]traffic=in/out\f[R],
 \f[CR]errors=accept/connect/denied\f[R]
+.PP
+\f[CR]errors.udp_oversized\f[R] counts UDP datagrams dropped because
+they were longer than \f[CR]buffer_size\f[R] (see Buffer Size).
 .PP
 The \f[CR]flow_control\f[R] values in the status file:
 \f[CR]pending_bytes\f[R] is the data waiting to be sent (allocated
@@ -1724,6 +1735,10 @@ are rejected at startup (see Pattern Syntax for replacements)
 .IP \(bu 2
 since 3.0 a UDP backend must reply from the address and port it was sent
 to; replies from anywhere else are dropped (see UDP Timeout)
+.IP \(bu 2
+since 3.0 a UDP datagram longer than \f[CR]buffer_size\f[R] is dropped
+and counted; before, its first \f[CR]buffer_size\f[R] bytes were
+forwarded as if they were the whole datagram (see Buffer Size)
 .IP \(bu 2
 since 3.0 UDP listeners do not use \f[CR]SO_REUSEADDR\f[R], so another
 process cannot take over their port; as a consequence two UDP rules

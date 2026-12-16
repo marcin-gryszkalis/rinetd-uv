@@ -27,6 +27,8 @@ static int const RINETD_DEFAULT_CONNECT_TIMEOUT = 0;
 /* 16 x the default 64 KiB buffer = 1 MiB waiting per direction before reading stops */
 static int const RINETD_DEFAULT_MAX_PENDING_BUFFERS = 16;
 static int const RINETD_MAX_PENDING_BUFFERS_LIMIT = 1048576;
+/* Largest UDP payload without IPv6 jumbograms: 65535 - 8 byte UDP header (IPv4 allows 65507) */
+static int const RINETD_MAX_UDP_PAYLOAD = 65527;
 
 static int const RINETD_CLEANUP_MAX_ITERATIONS = 1000;
 

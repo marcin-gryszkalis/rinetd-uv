@@ -53,6 +53,7 @@ struct _global_stats {
     uint64_t accept_errors;
     uint64_t connect_errors;
     uint64_t denied_connections;
+    uint64_t udp_oversized;         /* UDP datagrams dropped because they did not fit in buffer_size */
 
     /* Flow control (TCP and Unix streams) */
     uint64_t pending_bytes;         /* buffers queued for sending, all open connections */
@@ -104,6 +105,7 @@ void stats_connection_closed(int protocol, uint64_t bytes_in, uint64_t bytes_out
 
 /* Called when a connection is denied by access rules */
 void stats_connection_denied(void);
+void stats_udp_oversized(void);
 
 /* Called when accept() fails */
 void stats_error_accept(void);

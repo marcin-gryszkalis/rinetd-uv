@@ -384,7 +384,8 @@ static char *generate_json_status(void)
         "  \"errors\": {\n"
         "    \"accept\": %llu,\n"
         "    \"connect\": %llu,\n"
-        "    \"denied\": %llu\n"
+        "    \"denied\": %llu,\n"
+        "    \"udp_oversized\": %llu\n"
         "  },\n"
         "  \"buffer_pool\": {\n"
         "    \"buffer_size\": %d,\n"
@@ -422,6 +423,7 @@ static char *generate_json_status(void)
         (unsigned long long)globalStats.accept_errors,
         (unsigned long long)globalStats.connect_errors,
         (unsigned long long)globalStats.denied_connections,
+        (unsigned long long)globalStats.udp_oversized,
         pool_stats.buffer_size,
         pool_stats.current_free,
         (unsigned long long)pool_stats.allocs_from_pool,
@@ -596,6 +598,7 @@ static char *generate_text_status(void)
         "Accept: %llu\n"
         "Connect: %llu\n"
         "Denied: %llu\n"
+        "UDP oversized (dropped): %llu\n"
         "\n"
         "BUFFER POOL\n"
         "Buffer size: %d\n"
@@ -626,6 +629,7 @@ static char *generate_text_status(void)
         (unsigned long long)globalStats.accept_errors,
         (unsigned long long)globalStats.connect_errors,
         (unsigned long long)globalStats.denied_connections,
+        (unsigned long long)globalStats.udp_oversized,
         pool_stats.buffer_size,
         pool_stats.current_free,
         pending, pending_peak,
@@ -880,6 +884,11 @@ void stats_connection_closed(int protocol, uint64_t bytes_in, uint64_t bytes_out
 void stats_connection_denied(void)
 {
     globalStats.denied_connections++;
+}
+
+void stats_udp_oversized(void)
+{
+    globalStats.udp_oversized++;
 }
 
 void stats_error_accept(void)

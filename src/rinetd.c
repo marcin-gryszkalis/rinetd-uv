@@ -2323,6 +2323,48 @@ static void udp_backend_error(ConnectionInfo *cnx, char const *what, int err)
     logErrorConn(cnx, "UDP %s: %s\n", what, uv_strerror(err));
 }
 
+/* A datagram longer than buffer_size arrives cut short (UV_UDP_PARTIAL). Forwarded, the receiver would take the
+   part that fit for the whole message (e.g. a DNS answer with EDNS), so it is dropped and counted (SAST-2026-12 L11).
+   Any client can send such datagrams: report the first, then at most one line a minute with the number dropped
+   in between. Returns 1 if the datagram was dropped (buffer freed). */
+static int udp_drop_if_partial(unsigned flags, uv_buf_t const *buf, ServerInfo const *srv, ConnectionInfo const *cnx,
+                               struct sockaddr const *addr)
+{
+    static int reported;
+    static uint64_t last_report_ms;
+    static uint64_t unreported;
+
+    if (!(flags & UV_UDP_PARTIAL))
+        return 0;
+
+    buffer_pool_free(buf->base, buf->len);
+    stats_udp_oversized();
+
+    uint64_t now = uv_now(main_loop);
+    if (reported && now - last_report_ms < 60000) {
+        unreported++;
+        return 1;
+    }
+    reported = 1;
+    last_report_ms = now;
+    unsigned long long before = (unsigned long long)unreported;
+    unreported = 0;
+
+    if (cnx) {
+        logWarningConn(cnx, "UDP datagram from backend longer than buffer_size %d dropped (%llu more since the last report)\n",
+                       bufferSize, before);
+        return 1;
+    }
+    char host[INET6_ADDRSTRLEN] = "?";
+    unsigned port = 0;
+    if (addr && uv_ip_name(addr, host, sizeof(host)) == 0)
+        port = ntohs(addr->sa_family == AF_INET6 ? ((struct sockaddr_in6 const *)addr)->sin6_port
+                                                 : ((struct sockaddr_in const *)addr)->sin_port);
+    logWarning("rule '%s': UDP datagram from %s port %u longer than buffer_size %d dropped (%llu more since the last report)\n",
+               srv && srv->logRuleName ? srv->logRuleName : "unnamed", host, port, bufferSize, before);
+    return 1;
+}
+
 /* UDP send to backend - takes ownership of buffer */
 static void udp_send_to_backend(ConnectionInfo *cnx, char *data, int data_len, int alloc_size)
 {
@@ -2655,7 +2697,6 @@ static void udp_timeout_cb(uv_timer_t *timer)
 /* UDP local (backend) receive callback */
 static void udp_local_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *buf, const struct sockaddr *addr, unsigned flags)
 {
-    (void)flags;
     ConnectionInfo *cnx = (ConnectionInfo*)handle->data;
 
     if (nread < 0) {
@@ -2673,6 +2714,9 @@ static void udp_local_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *b
             buffer_pool_free(buf->base, buf->len);
         return;
     }
+
+    if (udp_drop_if_partial(flags, buf, NULL, cnx, addr))
+        return;
 
     /* Update statistics */
     cnx->local.totalBytesIn += nread;
@@ -2699,8 +2743,6 @@ static void udp_session_setup_failed(ConnectionInfo *cnx, uv_buf_t const *buf)
 /* UDP server receive callback */
 static void udp_server_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *buf, const struct sockaddr *addr, unsigned flags)
 {
-    (void)flags;
-
     if (nread < 0) {
         logError("UDP server recv error: %s\n", uv_strerror((int)nread));
         if (buf->base)
@@ -2715,6 +2757,11 @@ static void udp_server_recv_cb(uv_udp_t *handle, ssize_t nread, const uv_buf_t *
     }
 
     ServerInfo *srv = (ServerInfo*)handle->data;
+
+    /* Before the session lookup: a cut datagram must neither open a session nor evict one */
+    if (udp_drop_if_partial(flags, buf, srv, NULL, addr))
+        return;
+
     uv_os_fd_t server_fd = INVALID_SOCKET;
     uv_fileno((uv_handle_t*)handle, &server_fd);
 

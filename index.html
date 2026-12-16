@@ -874,15 +874,21 @@ Control</a></td>
 <h4 id="buffer-size">Buffer Size</h4>
 <p>The buffer size used for I/O operations can be configured globally.
 This affects memory usage and performance characteristics.</p>
-<p>If it’s expected that large UDP datagrams are to be processed make
-sure that <code>buffer_size</code> is large enough to fit whole datagram
-(theoretical maximum datagram size is 64KB). Note that on FreeBSD it is
-required to set sysctl <code>net.inet.udp.maxdgram=65535</code> because
-default value is 9216 on modern versions.</p>
+<p>A UDP datagram is read into one buffer, so <code>buffer_size</code>
+is also the longest datagram <strong>rinetd-uv</strong> forwards. A
+longer one is dropped - forwarded cut short, the receiver would take the
+part that fit for the whole message. Drops are counted
+(<code>udp_oversized</code> in the status file) and logged as a warning,
+at most once a minute with the number dropped in between. At load, a
+<code>buffer_size</code> below 65527 bytes (the largest UDP datagram)
+with UDP rules is noted in the log. Note that on FreeBSD it is required
+to set sysctl <code>net.inet.udp.maxdgram=65535</code> because default
+value is 9216 on modern versions.</p>
 <p><strong>Recommendations:</strong> - <strong>DNS proxy (small
 packets):</strong> <code>buffer_size: 4096</code> - Reduces memory usage
 (standard DNS packets are limited to 512 bytes but EDNS0 extension
-allows up to 4KB) - <strong>HTTP proxy (medium packets):</strong>
+allows up to 4KB; a longer datagram is dropped, see above) -
+<strong>HTTP proxy (medium packets):</strong>
 <code>buffer_size: 32768</code> - Balanced performance - <strong>High
 throughput:</strong> <code>buffer_size: 131072</code> - Maximum
 performance (if memory allows) - <strong>Memory-constrained
@@ -1126,45 +1132,46 @@ class="sourceCode json"><code class="sourceCode json"><span id="cb25-1"><a href=
 <span id="cb25-21"><a href="#cb25-21" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;errors&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
 <span id="cb25-22"><a href="#cb25-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;accept&quot;</span><span class="fu">:</span> <span class="dv">0</span><span class="fu">,</span></span>
 <span id="cb25-23"><a href="#cb25-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;connect&quot;</span><span class="fu">:</span> <span class="dv">15</span><span class="fu">,</span></span>
-<span id="cb25-24"><a href="#cb25-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;denied&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
-<span id="cb25-25"><a href="#cb25-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb25-26"><a href="#cb25-26" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;buffer_pool&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb25-27"><a href="#cb25-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;buffer_size&quot;</span><span class="fu">:</span> <span class="dv">65536</span><span class="fu">,</span></span>
-<span id="cb25-28"><a href="#cb25-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;free&quot;</span><span class="fu">:</span> <span class="dv">128</span><span class="fu">,</span></span>
-<span id="cb25-29"><a href="#cb25-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_pool&quot;</span><span class="fu">:</span> <span class="dv">50000</span><span class="fu">,</span></span>
-<span id="cb25-30"><a href="#cb25-30" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_malloc&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
-<span id="cb25-31"><a href="#cb25-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb25-32"><a href="#cb25-32" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;flow_control&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb25-33"><a href="#cb25-33" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;max_pending_buffers&quot;</span><span class="fu">:</span> <span class="dv">16</span><span class="fu">,</span></span>
-<span id="cb25-34"><a href="#cb25-34" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;max_memory&quot;</span><span class="fu">:</span> <span class="dv">536870912</span><span class="fu">,</span></span>
-<span id="cb25-35"><a href="#cb25-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pending_bytes&quot;</span><span class="fu">:</span> <span class="dv">1048576</span><span class="fu">,</span></span>
-<span id="cb25-36"><a href="#cb25-36" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pending_bytes_peak&quot;</span><span class="fu">:</span> <span class="dv">8388608</span><span class="fu">,</span></span>
-<span id="cb25-37"><a href="#cb25-37" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;paused_streams&quot;</span><span class="fu">:</span> <span class="dv">1</span><span class="fu">,</span></span>
-<span id="cb25-38"><a href="#cb25-38" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pauses&quot;</span><span class="fu">:</span> <span class="dv">420</span><span class="fu">,</span></span>
-<span id="cb25-39"><a href="#cb25-39" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;memory_limit_closed&quot;</span><span class="fu">:</span> <span class="dv">0</span></span>
-<span id="cb25-40"><a href="#cb25-40" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb25-41"><a href="#cb25-41" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;servers&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
-<span id="cb25-42"><a href="#cb25-42" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;rules&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
-<span id="cb25-43"><a href="#cb25-43" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
-<span id="cb25-44"><a href="#cb25-44" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster&quot;</span><span class="fu">,</span></span>
-<span id="cb25-45"><a href="#cb25-45" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;algorithm&quot;</span><span class="fu">:</span> <span class="st">&quot;roundrobin&quot;</span><span class="fu">,</span></span>
-<span id="cb25-46"><a href="#cb25-46" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">50</span><span class="fu">,</span></span>
-<span id="cb25-47"><a href="#cb25-47" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">10000</span><span class="fu">,</span></span>
-<span id="cb25-48"><a href="#cb25-48" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">536870912</span><span class="fu">,</span></span>
-<span id="cb25-49"><a href="#cb25-49" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">1073741824</span><span class="fu">,</span></span>
-<span id="cb25-50"><a href="#cb25-50" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;backends&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
-<span id="cb25-51"><a href="#cb25-51" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
-<span id="cb25-52"><a href="#cb25-52" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster-backend-1&quot;</span><span class="fu">,</span></span>
-<span id="cb25-53"><a href="#cb25-53" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;healthy&quot;</span><span class="fu">:</span> <span class="kw">true</span><span class="fu">,</span></span>
-<span id="cb25-54"><a href="#cb25-54" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">25</span><span class="fu">,</span></span>
-<span id="cb25-55"><a href="#cb25-55" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">5000</span><span class="fu">,</span></span>
-<span id="cb25-56"><a href="#cb25-56" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">268435456</span><span class="fu">,</span></span>
-<span id="cb25-57"><a href="#cb25-57" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">536870912</span></span>
-<span id="cb25-58"><a href="#cb25-58" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span></span>
-<span id="cb25-59"><a href="#cb25-59" aria-hidden="true" tabindex="-1"></a>      <span class="ot">]</span></span>
-<span id="cb25-60"><a href="#cb25-60" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
-<span id="cb25-61"><a href="#cb25-61" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
-<span id="cb25-62"><a href="#cb25-62" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<span id="cb25-24"><a href="#cb25-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;denied&quot;</span><span class="fu">:</span> <span class="dv">100</span><span class="fu">,</span></span>
+<span id="cb25-25"><a href="#cb25-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;udp_oversized&quot;</span><span class="fu">:</span> <span class="dv">0</span></span>
+<span id="cb25-26"><a href="#cb25-26" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb25-27"><a href="#cb25-27" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;buffer_pool&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb25-28"><a href="#cb25-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;buffer_size&quot;</span><span class="fu">:</span> <span class="dv">65536</span><span class="fu">,</span></span>
+<span id="cb25-29"><a href="#cb25-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;free&quot;</span><span class="fu">:</span> <span class="dv">128</span><span class="fu">,</span></span>
+<span id="cb25-30"><a href="#cb25-30" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_pool&quot;</span><span class="fu">:</span> <span class="dv">50000</span><span class="fu">,</span></span>
+<span id="cb25-31"><a href="#cb25-31" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;allocs_from_malloc&quot;</span><span class="fu">:</span> <span class="dv">100</span></span>
+<span id="cb25-32"><a href="#cb25-32" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb25-33"><a href="#cb25-33" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;flow_control&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb25-34"><a href="#cb25-34" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;max_pending_buffers&quot;</span><span class="fu">:</span> <span class="dv">16</span><span class="fu">,</span></span>
+<span id="cb25-35"><a href="#cb25-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;max_memory&quot;</span><span class="fu">:</span> <span class="dv">536870912</span><span class="fu">,</span></span>
+<span id="cb25-36"><a href="#cb25-36" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pending_bytes&quot;</span><span class="fu">:</span> <span class="dv">1048576</span><span class="fu">,</span></span>
+<span id="cb25-37"><a href="#cb25-37" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pending_bytes_peak&quot;</span><span class="fu">:</span> <span class="dv">8388608</span><span class="fu">,</span></span>
+<span id="cb25-38"><a href="#cb25-38" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;paused_streams&quot;</span><span class="fu">:</span> <span class="dv">1</span><span class="fu">,</span></span>
+<span id="cb25-39"><a href="#cb25-39" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pauses&quot;</span><span class="fu">:</span> <span class="dv">420</span><span class="fu">,</span></span>
+<span id="cb25-40"><a href="#cb25-40" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;memory_limit_closed&quot;</span><span class="fu">:</span> <span class="dv">0</span></span>
+<span id="cb25-41"><a href="#cb25-41" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb25-42"><a href="#cb25-42" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;servers&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
+<span id="cb25-43"><a href="#cb25-43" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;rules&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb25-44"><a href="#cb25-44" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
+<span id="cb25-45"><a href="#cb25-45" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster&quot;</span><span class="fu">,</span></span>
+<span id="cb25-46"><a href="#cb25-46" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;algorithm&quot;</span><span class="fu">:</span> <span class="st">&quot;roundrobin&quot;</span><span class="fu">,</span></span>
+<span id="cb25-47"><a href="#cb25-47" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">50</span><span class="fu">,</span></span>
+<span id="cb25-48"><a href="#cb25-48" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">10000</span><span class="fu">,</span></span>
+<span id="cb25-49"><a href="#cb25-49" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">536870912</span><span class="fu">,</span></span>
+<span id="cb25-50"><a href="#cb25-50" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">1073741824</span><span class="fu">,</span></span>
+<span id="cb25-51"><a href="#cb25-51" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;backends&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb25-52"><a href="#cb25-52" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
+<span id="cb25-53"><a href="#cb25-53" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;web-cluster-backend-1&quot;</span><span class="fu">,</span></span>
+<span id="cb25-54"><a href="#cb25-54" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;healthy&quot;</span><span class="fu">:</span> <span class="kw">true</span><span class="fu">,</span></span>
+<span id="cb25-55"><a href="#cb25-55" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_active&quot;</span><span class="fu">:</span> <span class="dv">25</span><span class="fu">,</span></span>
+<span id="cb25-56"><a href="#cb25-56" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;connections_total&quot;</span><span class="fu">:</span> <span class="dv">5000</span><span class="fu">,</span></span>
+<span id="cb25-57"><a href="#cb25-57" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_in&quot;</span><span class="fu">:</span> <span class="dv">268435456</span><span class="fu">,</span></span>
+<span id="cb25-58"><a href="#cb25-58" aria-hidden="true" tabindex="-1"></a>          <span class="dt">&quot;bytes_out&quot;</span><span class="fu">:</span> <span class="dv">536870912</span></span>
+<span id="cb25-59"><a href="#cb25-59" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span></span>
+<span id="cb25-60"><a href="#cb25-60" aria-hidden="true" tabindex="-1"></a>      <span class="ot">]</span></span>
+<span id="cb25-61"><a href="#cb25-61" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
+<span id="cb25-62"><a href="#cb25-62" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
+<span id="cb25-63"><a href="#cb25-63" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
 <h5 id="text-output-format">Text Output Format</h5>
 <p>The text format provides a human-readable summary:</p>
 <pre><code>rinetd-uv Status Report
@@ -1185,6 +1192,7 @@ ERRORS
 Accept: 0
 Connect: 15
 Denied: 100
+UDP oversized (dropped): 0
 
 BUFFER POOL
 Buffer size: 65536
@@ -1208,6 +1216,9 @@ RULES
 <pre><code>STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic=1.0G/2.0G errors=0/15/100</code></pre>
 <p>Format: <code>conns=active/total</code>, <code>traffic=in/out</code>,
 <code>errors=accept/connect/denied</code></p>
+<p><code>errors.udp_oversized</code> counts UDP datagrams dropped
+because they were longer than <code>buffer_size</code> (see <a
+href="#buffer-size">Buffer Size</a>).</p>
 <p>The <code>flow_control</code> values in the status file:
 <code>pending_bytes</code> is the data waiting to be sent (allocated
 buffer size, all connections), <code>pending_bytes_peak</code> its
@@ -1611,6 +1622,10 @@ href="#pattern-syntax">Pattern Syntax</a> for replacements)</li>
 <li>since 3.0 a UDP backend must reply from the address and port it was
 sent to; replies from anywhere else are dropped (see <a
 href="#udp-timeout">UDP Timeout</a>)</li>
+<li>since 3.0 a UDP datagram longer than <code>buffer_size</code> is
+dropped and counted; before, its first <code>buffer_size</code> bytes
+were forwarded as if they were the whole datagram (see <a
+href="#buffer-size">Buffer Size</a>)</li>
 <li>since 3.0 UDP listeners do not use <code>SO_REUSEADDR</code>, so
 another process cannot take over their port; as a consequence two UDP
 rules cannot share a port when one of them listens on the wildcard

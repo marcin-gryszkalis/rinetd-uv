@@ -480,10 +480,10 @@ Global options configure server-wide behavior. All settings are optional and hav
 
 The buffer size used for I/O operations can be configured globally. This affects memory usage and performance characteristics.
 
-If it's expected that large UDP datagrams are to be processed make sure that `buffer_size` is large enough to fit whole datagram (theoretical maximum datagram size is 64KB). Note that on FreeBSD it is required to set sysctl `net.inet.udp.maxdgram=65535` because default value is 9216 on modern versions.
+A UDP datagram is read into one buffer, so `buffer_size` is also the longest datagram **rinetd-uv** forwards. A longer one is dropped - forwarded cut short, the receiver would take the part that fit for the whole message. Drops are counted (`udp_oversized` in the status file) and logged as a warning, at most once a minute with the number dropped in between. At load, a `buffer_size` below 65527 bytes (the largest UDP datagram) with UDP rules is noted in the log. Note that on FreeBSD it is required to set sysctl `net.inet.udp.maxdgram=65535` because default value is 9216 on modern versions.
 
 **Recommendations:**
-- **DNS proxy (small packets):** `buffer_size: 4096` - Reduces memory usage (standard DNS packets are limited to 512 bytes but EDNS0 extension allows up to 4KB)
+- **DNS proxy (small packets):** `buffer_size: 4096` - Reduces memory usage (standard DNS packets are limited to 512 bytes but EDNS0 extension allows up to 4KB; a longer datagram is dropped, see above)
 - **HTTP proxy (medium packets):** `buffer_size: 32768` - Balanced performance
 - **High throughput:** `buffer_size: 131072` - Maximum performance (if memory allows)
 - **Memory-constrained systems:** `buffer_size: 4096` - Minimum practical size
@@ -667,7 +667,8 @@ The JSON status file includes:
   "errors": {
     "accept": 0,
     "connect": 15,
-    "denied": 100
+    "denied": 100,
+    "udp_oversized": 0
   },
   "buffer_pool": {
     "buffer_size": 65536,
@@ -731,6 +732,7 @@ ERRORS
 Accept: 0
 Connect: 15
 Denied: 100
+UDP oversized (dropped): 0
 
 BUFFER POOL
 Buffer size: 65536
@@ -760,6 +762,8 @@ STATS: uptime=3600s conns=150/50000 tcp=120/45000 udp=25/4500 unix=5/500 traffic
 ```
 
 Format: `conns=active/total`, `traffic=in/out`, `errors=accept/connect/denied`
+
+`errors.udp_oversized` counts UDP datagrams dropped because they were longer than `buffer_size` (see [Buffer Size](#buffer-size)).
 
 The `flow_control` values in the status file: `pending_bytes` is the data waiting to be sent (allocated buffer size, all connections), `pending_bytes_peak` its highest value since start, `paused_streams` the sockets not read now because the other side is behind, `pauses` how often that happened, `memory_limit_closed` the connections closed by `max_memory`; `max_pending_buffers` and `max_memory` are the global settings.
 
@@ -1057,6 +1061,7 @@ A peer that stops reading keeps its connection open: flow control stops the othe
 - the `pidlogfile` option became `pid_file`
 - since 3.0 allow/deny patterns are exact addresses or CIDR prefixes; the `*` and `?` wildcards of the original **rinetd** are rejected at startup (see [Pattern Syntax](#pattern-syntax) for replacements)
 - since 3.0 a UDP backend must reply from the address and port it was sent to; replies from anywhere else are dropped (see [UDP Timeout](#udp-timeout))
+- since 3.0 a UDP datagram longer than `buffer_size` is dropped and counted; before, its first `buffer_size` bytes were forwarded as if they were the whole datagram (see [Buffer Size](#buffer-size))
 - since 3.0 UDP listeners do not use `SO_REUSEADDR`, so another process cannot take over their port; as a consequence two UDP rules cannot share a port when one of them listens on the wildcard address (e.g. `0.0.0.0` and `127.0.0.1` on the same port)
 - since 3.0 TCP and Unix connections have flow control: at most `max_pending_buffers` buffers (default 16, 1 MiB with the default `buffer_size`) wait for each side, then reading from the other side stops until they are sent (see [Flow Control](#flow-control)). Before, data for a slow receiver was buffered without limit. A client that sends a large request without reading the response, to a server that responds while it reads (e.g. an echo service), now blocks once the buffers along the way are full - as it would on a direct connection; previously **rinetd-uv** absorbed any amount. `max_pending_buffers: 0` restores the old behaviour
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.

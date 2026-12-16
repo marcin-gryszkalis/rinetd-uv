@@ -374,7 +374,7 @@ Re-resolution of backend names and reload/shutdown while a lookup is in flight. 
 
 ### test_udp.py - UDP Socket Security Tests
 
-Who may send datagrams into rinetd's UDP sockets (SAST-2026-12 H5 and M6).
+Who may send datagrams into rinetd's UDP sockets (SAST-2026-12 H5 and M6), and datagrams longer than `buffer_size` (L11).
 
 | Test | Description |
 |------|-------------|
@@ -382,6 +382,8 @@ Who may send datagrams into rinetd's UDP sockets (SAST-2026-12 H5 and M6).
 | `test_exchange_through_connected_socket` | The connected session socket carries a whole exchange in both directions |
 | `test_dead_backend_reported_once_and_session_survives` | ICMP port unreachable is logged once per session; the session works once the backend is up |
 | `test_listener_port_cannot_be_taken_over` | Another socket with `SO_REUSEADDR` cannot bind the listener's port, on the same or the wildcard address |
+| `TestOversizedDatagrams` | L11, `buffer_size: 1024`: a longer datagram is dropped, not forwarded cut, in both directions; one of exactly `buffer_size` passes; a cut datagram opens no session; one warning line for many drops, all counted in `errors.udp_oversized` |
+| `TestOversizedConfigWarning` | `-t` notes a `buffer_size` below 65527 with a UDP rule; nothing for TCP-only rules or the default size |
 
 ### test_udp_send_queue.py - UDP Replies Queued After Their Session Closed
 

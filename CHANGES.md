@@ -92,6 +92,12 @@
    - status file (`flow_control` section) and text status show the data waiting to be sent (and its peak),
      sockets currently not read, how often reading stopped and connections closed by `max_memory`
    - a write cancelled because its connection was closing is no longer logged as `write error: operation canceled`
+ * **INCOMPATIBILITY** a UDP datagram longer than `buffer_size` is dropped instead of forwarded cut short as if
+   complete (SAST-2026-12 L11) - the receiver took the first `buffer_size` bytes for the whole message
+   - counted in the status file (`errors.udp_oversized`, text: `UDP oversized (dropped)`) and logged as a
+     warning, at most once a minute with the number dropped in between (any client can send such datagrams)
+   - a cut datagram from a client opens no session and evicts none
+   - a `buffer_size` below the largest UDP datagram (65527 bytes) with UDP rules is noted at load
  * TCP/Unix half-close: when both sides had sent EOF the connection was closed at once, dropping data still
    queued for the slower side - e.g. the end of a response to a client that half-closed after its request and
    read slowly; the connection now closes once everything queued for both sides was sent

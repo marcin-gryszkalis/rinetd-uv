@@ -195,6 +195,24 @@ static void warn_flow_control(YamlConfig const *config)
                    (unsigned long long)per_connection);
 }
 
+/* A UDP datagram is read into one buffer: longer ones arrive cut and are dropped (SAST-2026-12 L11). A note, not a
+   warning: a small buffer is a valid choice for e.g. DNS, and a warning on every start would teach to ignore them. */
+static void warn_udp_buffer(YamlConfig const *config)
+{
+    if (config->buffer_size >= RINETD_MAX_UDP_PAYLOAD)
+        return;
+    for (int i = 0; i < config->rule_count; i++) {
+        RuleInfo const *rule = &config->rules[i];
+        for (int j = 0; j < rule->listener_count; j++) {
+            if (rule->listeners[j] && rule->listeners[j]->handle_type == UV_UDP) {
+                logInfo("buffer_size %d is less than the largest UDP datagram (%d bytes): longer datagrams of UDP rules (e.g. '%s') are dropped\n",
+                           config->buffer_size, RINETD_MAX_UDP_PAYLOAD, rule->name ? rule->name : "unnamed");
+                return;
+            }
+        }
+    }
+}
+
 /* Byte count with an optional binary suffix K, M, G or T ("512M"). Digits only: strtoull would
    accept "-1" and wrap it to the largest value. Returns -1 on error, with error_msg set. */
 static int parse_size_strict(const char *s, uint64_t *out, const char *field_name, char *error_msg,
@@ -2065,6 +2083,7 @@ YamlConfig *yaml_config_parse(const char *filename)
     }
 
     warn_flow_control(config);
+    warn_udp_buffer(config);
 
     /* Put the global access rules in front of the per-rule ones (whose positions shift by
        as many) */
