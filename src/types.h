@@ -339,6 +339,9 @@ struct _connection_info
     /* UDP: address the backend socket is connected to (AF_UNSPEC while not connected) */
     struct sockaddr_storage udp_peer;
     int udp_error_logged;                   /* backend error already reported for this session */
+    /* Sends whose callback still uses this session. Replies to the client wait on the listener's socket,
+       which closing the session does not cancel: the session is freed only when this drops to 0. */
+    unsigned int udp_sends_pending;
 
     /* Flow control, fixed when the connection is accepted: a reload does not change it */
     int maxPendingBuffers;                  /* buffers per direction, 0 = no limit */

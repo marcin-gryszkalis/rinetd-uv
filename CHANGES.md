@@ -95,6 +95,11 @@
  * TCP/Unix half-close: when both sides had sent EOF the connection was closed at once, dropping data still
    queued for the slower side - e.g. the end of a response to a client that half-closed after its request and
    read slowly; the connection now closes once everything queued for both sides was sent
+ * UDP: use-after-free when a reply to the client was still queued as its session closed; replies go out
+   through the listener's socket, which the session does not own, so a reply the kernel could not take at once
+   (send buffer full) finished after the session was evicted, timed out or dropped by a reload, and its callback
+   wrote to the freed session - a session is now kept until its last send has finished, and the queued reply is
+   still delivered
  * a reload (SIGHUP) no longer takes the service down when the new configuration is wrong (SAST-2026-12 M4)
    - the file is read, resolved and checked (YAML, includes, host names, access rules) while the current
      configuration keeps running; on any error it is rejected as a whole and the current one stays, logged as

@@ -383,6 +383,18 @@ Who may send datagrams into rinetd's UDP sockets (SAST-2026-12 H5 and M6).
 | `test_dead_backend_reported_once_and_session_survives` | ICMP port unreachable is logged once per session; the session works once the backend is up |
 | `test_listener_port_cannot_be_taken_over` | Another socket with `SO_REUSEADDR` cannot bind the listener's port, on the same or the wildcard address |
 
+### test_udp_send_queue.py - UDP Replies Queued After Their Session Closed
+
+Replies to UDP clients go out through the listener's socket; one the kernel cannot take at once stays queued in libuv. Uses `udp_send_shim.c`, an `LD_PRELOAD` wrapper that makes the listener's sends fail with `EAGAIN` (or `EPERM`) while a file exists, built by the test (needs a C compiler, Linux only). rinetd runs with `MALLOC_PERTURB_`, so use of a freed session also shows on a build without ASan.
+
+| Test | Description |
+|------|-------------|
+| `test_reply_queued_for_evicted_session_is_delivered` | The session is evicted (LRU) while its reply waits; the reply still arrives and rinetd keeps working |
+| `test_reply_queued_for_timed_out_session_is_delivered` | The same with the session timing out |
+| `test_failed_send_for_evicted_session_is_logged_with_its_client` | The queued reply then fails; the error is logged with the evicted client's address |
+| `test_reload_with_reply_queued` | SIGHUP while a reply waits; forwarding works after the reload |
+| `test_shutdown_with_reply_queued` | SIGTERM while a reply waits for an evicted session; clean exit |
+
 ### test_flow_control.py - Flow Control Tests
 
 Memory held for slow receivers (SAST-2026-12 H1): `max_pending_buffers` and `max_memory`. Memory is measured as the RSS of the rinetd process (`ps`).
@@ -474,6 +486,7 @@ test_suite/
 ├── test_reload.py        # SIGHUP reload tests
 ├── test_error_handling.py # Error recovery tests
 ├── test_flow_control.py  # Flow control (max_pending_buffers, max_memory)
+├── test_udp_send_queue.py # UDP replies queued after their session closed (uses udp_send_shim.c)
 ├── test_big.py           # Very large transfer tests (1:1 architecture)
 ├── requirements.txt      # Python dependencies
 ├── VALGRIND.md           # Valgrind integration documentation

@@ -1097,6 +1097,7 @@ static void server_handle_close_cb(uv_handle_t *handle)
 
 /* Forward declarations for connection handling */
 static void handle_close_cb(uv_handle_t *handle);
+static void freeConnectionIfDone(ConnectionInfo *cnx);
 static void tcp_read_cb(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf);
 
 /* Backend connect timeout callback - fires when TCP connect takes too long */
@@ -2241,15 +2242,19 @@ static void handle_close_cb(uv_handle_t *handle)
         cnx->connect_timer_initialized = 0;
     }
 
-    /* Check if all handles are closed - if so, free the connection */
-    /* IMPORTANT: uv_close() waits for pending I/O before calling this callback,
-       so we don't need to check for pending writes separately. */
+    freeConnectionIfDone(cnx);
+}
+
+/* Free a connection once nothing refers to it any more. Requests on the connection's own handles are
+   finished before their handle's close callback; UDP replies to the client are queued on the
+   listener's socket instead, and udp_sends_pending covers those. */
+static void freeConnectionIfDone(ConnectionInfo *cnx)
+{
     if (!cnx->local_handle_initialized && !cnx->local_handle_closing &&
         !cnx->remote_handle_initialized && !cnx->remote_handle_closing &&
         !cnx->timer_initialized && !cnx->timer_closing &&
-        !cnx->connect_timer_initialized && !cnx->connect_timer_closing) {
-        /* All handles are closed - safe to free the connection */
-
+        !cnx->connect_timer_initialized && !cnx->connect_timer_closing &&
+        cnx->udp_sends_pending == 0) {
         /* Remove from doubly-linked list */
         if (cnx->prev) {
             cnx->prev->next = cnx->next;
@@ -2370,8 +2375,10 @@ static void udp_send_to_backend(ConnectionInfo *cnx, char *data, int data_len, i
     uv_buf_t wrbuf = uv_buf_init(data, data_len);
 
     /* Connected socket: libuv rejects an explicit destination (UV_EISCONN) */
+    cnx->udp_sends_pending++;
     int ret = uv_udp_send(&sreq->req, &cnx->local_uv_handle.udp, &wrbuf, 1, NULL, udp_send_cb);
     if (ret != 0) {
+        cnx->udp_sends_pending--;
         logErrorConn(cnx, "uv_udp_send (to backend) error: %s\n", uv_strerror(ret));
         buffer_pool_free(sreq->buffer, sreq->alloc_size);
         free(sreq);
@@ -2411,8 +2418,12 @@ static void udp_send_to_client(ConnectionInfo *cnx, char *data, int data_len, in
     /* Set up buffer for sending */
     uv_buf_t wrbuf = uv_buf_init(data, data_len);
 
+    /* The listener's socket outlives the session: a reply the kernel could not take yet (EAGAIN) stays
+       queued after the session is evicted or timed out, and its callback must still find the session */
+    cnx->udp_sends_pending++;
     int ret = uv_udp_send(&sreq->req, &srv->uv_handle.udp, &wrbuf, 1, (struct sockaddr*)&cnx->remoteAddress, udp_send_cb);
     if (ret != 0) {
+        cnx->udp_sends_pending--;
         logErrorConn(cnx, "uv_udp_send (to client) error: %s\n", uv_strerror(ret));
         buffer_pool_free(sreq->buffer, sreq->alloc_size);
         free(sreq);
@@ -2444,10 +2455,11 @@ static void udp_send_cb(uv_udp_send_t *req, int status)
             logErrorConn(cnx, "UDP send error: %s\n", uv_strerror(status));
     }
 
-    /* Free the send request */
     free(sreq);
 
-    /* That's it! No position tracking, no buffer management */
+    /* The session may have been closed while this send waited; it was kept for this callback */
+    cnx->udp_sends_pending--;
+    freeConnectionIfDone(cnx);
 }
 
 /* ===== UDP Hash Table and LRU Functions ===== */
