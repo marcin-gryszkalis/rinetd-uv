@@ -33,6 +33,8 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
+      # Let every platform report: one failing job must not cancel the others and hide their results
+      fail-fast: false
       matrix:
         os:
           - ubuntu-24.04-arm # linux arm64
@@ -56,6 +58,10 @@ jobs:
         run: |
           # Suppress all 3 lines of each warning: "libuv 1.51.0 is already installed and up-to-date. To reinstall 1.51.0, run: brew reinstall libuv"
           brew install --quiet autoconf automake libtool pkg-config libuv libyaml ccache
+          # "gcc" on macOS is Apple clang; the real GCC comes from Homebrew and the runner image need not have it
+          if [[ "${{ matrix.compiler }}" == "gcc" ]]; then
+            brew install --quiet gcc
+          fi
 
       - name: Restore ccache cache
         if: runner.os != 'Windows'
@@ -74,11 +80,24 @@ jobs:
             os_version=$(grep "^VERSION=" /etc/os-release | sed -E 's/^VERSION="([^"]+).*/\1/' | tr -d '"')
             echo "Platform: $os_name $os_version ($(uname -m))"
           elif [[ "${{ runner.os }}" == "macOS" ]]; then
-            # Fix gcc on macOS (homebrew installs numbered commands like "gcc-15", while gcc is pointing to clang)
+            # Homebrew installs GCC as numbered commands ("gcc-15"), while gcc is Apple clang; take the newest.
+            # A glob rather than grep: BSD grep has no \d, and a failure inside a pipe would leave CC empty
+            # without failing this step.
             if [[ "$CC" == "gcc" ]]; then
-              CC=$(brew list gcc | grep "/bin/gcc-\d" | sort -V | tail -1 | xargs basename)
+              CC=""
+              best=0
+              for f in "$(brew --prefix)"/bin/gcc-[0-9]*; do
+                if [[ "$f" =~ /gcc-([0-9]+)$ ]] && (( BASH_REMATCH[1] > best )); then
+                  best=${BASH_REMATCH[1]}
+                  CC=gcc-$best
+                fi
+              done
             fi
             echo "Platform: macOS $(sw_vers -productVersion) ($(uname -m))"
+          fi
+          if [[ -z "$CC" ]] || ! command -v "$CC" >/dev/null; then
+            echo "::error::compiler '${{ matrix.compiler }}' not found (CC='$CC')"
+            exit 1
           fi
           echo "Compiler: $($CC --version | head -1)"
           echo "CC=$CC" >> $GITHUB_ENV
