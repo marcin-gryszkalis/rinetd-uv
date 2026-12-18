@@ -425,6 +425,16 @@ Files rinetd-uv writes or removes, usually as root (SAST-2026-12 L1, L2, L3, L10
 | `TestUnixSocketFile` | A regular file at a listener path is not deleted (the rule fails), a stale socket is replaced, the socket is removed at exit |
 | `test_long_names_logged_whole` | A 256-character rule name is logged whole, with all fields after it |
 
+### test_backend_accounting.py - Backend Connect Accounting Tests
+
+Backend connect failures and connection counters (SAST-2026-12 L6). Each test starts its own rinetd-uv with a status file.
+
+| Test | Description |
+|------|-------------|
+| `test_dead_unix_backend_fails_over` | A Unix-socket backend whose socket is gone is marked unhealthy after `health_threshold` failures, traffic goes to the TCP backend, no connection stays active on either |
+| `test_status_counts_by_client_protocol` | Unix client with a TCP backend and TCP client with a Unix backend: every connection counted under the client's protocol, none left active |
+| `test_unix_listener_connect_timeout` | `connect_timeout` closes a Unix client's connection to a non-routable TCP backend in about 2 s (skipped if TEST-NET-1 answers) |
+
 ### test_lb.py - Load Balancing Feature Tests
 
 Tests for YAML-based load balancing features including many:many forwarding, algorithms, health checking, and affinity.
@@ -502,6 +512,7 @@ test_suite/
 ├── test_error_handling.py # Error recovery tests
 ├── test_flow_control.py  # Flow control (max_pending_buffers, max_memory)
 ├── test_files.py         # Status, PID, log and Unix socket files; connection log lines
+├── test_backend_accounting.py # Backend connect failures, timeouts and counters (Unix and TCP)
 ├── test_udp_send_queue.py # UDP replies queued after their session closed (uses udp_send_shim.c)
 ├── test_big.py           # Very large transfer tests (1:1 architecture)
 ├── requirements.txt      # Python dependencies

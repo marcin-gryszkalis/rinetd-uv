@@ -1170,18 +1170,52 @@ static void handle_close_cb(uv_handle_t *handle);
 static void freeConnectionIfDone(ConnectionInfo *cnx);
 static void tcp_read_cb(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf);
 
+/*
+ * A backend connect failed: the callback reported an error, the connect timeout fired, or uv_tcp_connect() failed at
+ * once. Every path does the same accounting: the backend is charged the failure (health, failover) and the connection
+ * counted at selection ends. The connection never opened, so no close event or close statistics follow (coClosing).
+ */
+static void backend_connect_failed(ConnectionInfo *cnx)
+{
+    stats_error_connect();
+    logEvent(cnx, cnx->server, logLocalConnectFailed);
+    cnx->coClosing = 1;
+    if (cnx->selected_backend) {
+        lb_backend_mark_failure(cnx->selected_backend, cnx->rule);
+        lb_backend_connection_end(cnx->selected_backend, 0, 0);
+        cnx->selected_backend = NULL;
+    }
+}
+
+/* Arm the backend connect timeout: the rule's, else the listener's, else the global one */
+static void start_connect_timer(ConnectionInfo *cnx, ServerInfo const *srv)
+{
+    int ct = 0;
+    if (srv->rule && srv->rule->connect_timeout > 0)
+        ct = srv->rule->connect_timeout;
+    else if (srv->connectTimeout > 0)
+        ct = srv->connectTimeout;
+    else if (globalConnectTimeout > 0)
+        ct = globalConnectTimeout;
+    if (ct <= 0)
+        return;
+
+    if (uv_timer_init(main_loop, &cnx->connect_timer) != 0)
+        return;
+    cnx->connect_timer.data = cnx;
+    cnx->connect_timer_initialized = 1;
+    if (uv_timer_start(&cnx->connect_timer, connect_timeout_cb, (uint64_t)ct * 1000, 0) != 0) {
+        cnx->connect_timer_closing = 1;
+        uv_close((uv_handle_t*)&cnx->connect_timer, handle_close_cb);
+    }
+}
+
 /* Backend connect timeout callback - fires when TCP connect takes too long */
 static void connect_timeout_cb(uv_timer_t *timer)
 {
     ConnectionInfo *cnx = (ConnectionInfo*)timer->data;
     logErrorConn(cnx, "backend connect timeout\n");
-    stats_error_connect();
-    logEvent(cnx, cnx->server, logLocalConnectFailed);
-
-    if (cnx->selected_backend && cnx->rule) {
-        lb_backend_mark_failure(cnx->selected_backend, cnx->rule);
-        lb_backend_connection_end(cnx->selected_backend, 0, 0);
-    }
+    backend_connect_failed(cnx);
 
     /* Close connect timer */
     cnx->connect_timer_closing = 1;
@@ -1227,14 +1261,7 @@ static void tcp_connect_cb(uv_connect_t *req, int status)
 
     if (status < 0) {
         logErrorConn(cnx, "connect error: %s\n", uv_strerror(status));
-        stats_error_connect();
-        logEvent(cnx, cnx->server, logLocalConnectFailed);
-
-        /* Track backend health for load balancing */
-        if (cnx->selected_backend && cnx->rule) {
-            lb_backend_mark_failure(cnx->selected_backend, cnx->rule);
-            lb_backend_connection_end(cnx->selected_backend, 0, 0);
-        }
+        backend_connect_failed(cnx);
 
         /* Close local handle that was initialized but failed to connect */
         cnx->local_handle_closing = 1;  /* Set BEFORE uv_close() */
@@ -1285,7 +1312,8 @@ static void tcp_connect_cb(uv_connect_t *req, int status)
     }
 
     logEvent(cnx, cnx->server, logOpened);
-    stats_connection_accepted(IPPROTO_TCP);
+    /* By the client's protocol, as stats_connection_closed() counts it: a Unix client may reach a TCP backend */
+    stats_connection_accepted(cnx->remote.protocol);
 
     /* Mark backend healthy on successful connection (load balancing) */
     if (cnx->selected_backend && cnx->rule)
@@ -1518,43 +1546,15 @@ static void tcp_server_accept_cb(uv_stream_t *server, int status)
         ret = uv_tcp_connect(connect_req, &cnx->local_uv_handle.tcp, backend_addr->ai_addr, tcp_connect_cb);
         if (ret != 0) {
             logErrorConn(cnx, "uv_tcp_connect error: %s\n", uv_strerror(ret));
-            stats_error_connect();
-            logEvent(cnx, cnx->server, logLocalConnectFailed);
-
-            /* Track backend health for load balancing */
-            if (cnx->selected_backend && cnx->rule)
-                lb_backend_mark_failure(cnx->selected_backend, cnx->rule);
-
             free(connect_req);
-            if (cnx->selected_backend) lb_backend_connection_end(cnx->selected_backend, 0, 0);
+            backend_connect_failed(cnx);
             cnx->local_handle_closing = 1;
             cnx->remote_handle_closing = 1;
             uv_close((uv_handle_t*)&cnx->local_uv_handle.tcp, handle_close_cb);
             uv_close((uv_handle_t*)&cnx->remote_uv_handle.tcp, handle_close_cb);
             return;
         }
-
-        /* Start connect timeout timer if configured */
-        int ct = 0;
-        if (srv->rule && srv->rule->connect_timeout > 0)
-            ct = srv->rule->connect_timeout;
-        else if (srv->connectTimeout > 0)
-            ct = srv->connectTimeout;
-        else if (globalConnectTimeout > 0)
-            ct = globalConnectTimeout;
-
-        if (ct > 0) {
-            ret = uv_timer_init(main_loop, &cnx->connect_timer);
-            if (ret == 0) {
-                cnx->connect_timer.data = cnx;
-                cnx->connect_timer_initialized = 1;
-                ret = uv_timer_start(&cnx->connect_timer, connect_timeout_cb, (uint64_t)ct * 1000, 0);
-                if (ret != 0) {
-                    cnx->connect_timer_closing = 1;
-                    uv_close((uv_handle_t*)&cnx->connect_timer, handle_close_cb);
-                }
-            }
-        }
+        start_connect_timer(cnx, srv);
     }
 
     /* DON'T start reading from remote yet - wait for backend connection to complete */
@@ -1567,16 +1567,19 @@ static void unix_connect_cb(uv_connect_t *req, int status)
     ConnectionInfo *cnx = (ConnectionInfo*)req->data;
     free(req);
 
+    /* Closed while connecting (shutdown): libuv reports UV_ECANCELED here, and both handles are already closing */
+    if (cnx->local_handle_closing)
+        return;
+
     if (status < 0) {
         logErrorConn(cnx, "Unix connect error: %s\n", uv_strerror(status));
-        stats_error_connect();
-        logEvent(cnx, cnx->server, logLocalConnectFailed);
+        backend_connect_failed(cnx);
 
         /* Close local handle that was initialized but failed to connect */
         cnx->local_handle_closing = 1;
         uv_close((uv_handle_t*)&cnx->local_uv_handle.pipe, handle_close_cb);
         /* Close remote handle */
-        if (cnx->remote_handle_initialized) {
+        if (cnx->remote_handle_initialized && !cnx->remote_handle_closing) {
             cnx->remote_handle_closing = 1;
             if (cnx->remote_handle_type == UV_NAMED_PIPE) {
                 uv_close((uv_handle_t*)&cnx->remote_uv_handle.pipe, handle_close_cb);
@@ -1619,7 +1622,10 @@ static void unix_connect_cb(uv_connect_t *req, int status)
     }
 
     logEvent(cnx, cnx->server, logOpened);
-    stats_connection_accepted(0);  /* Unix socket - protocol 0 */
+    stats_connection_accepted(cnx->remote.protocol);
+
+    if (cnx->selected_backend)
+        lb_backend_mark_success(cnx->selected_backend, cnx->rule);
 }
 
 /* Unix server accept callback */
@@ -1820,13 +1826,14 @@ static void unix_server_accept_cb(uv_stream_t *server, int status)
         if (ret != 0) {
             logErrorConn(cnx, "uv_tcp_connect error: %s\n", uv_strerror(ret));
             free(connect_req);
-            if (cnx->selected_backend) lb_backend_connection_end(cnx->selected_backend, 0, 0);
+            backend_connect_failed(cnx);
             cnx->local_handle_closing = 1;
             cnx->remote_handle_closing = 1;
             uv_close((uv_handle_t*)&cnx->local_uv_handle.tcp, handle_close_cb);
             uv_close((uv_handle_t*)&cnx->remote_uv_handle.pipe, handle_close_cb);
             return;
         }
+        start_connect_timer(cnx, srv);
     }
 }
 

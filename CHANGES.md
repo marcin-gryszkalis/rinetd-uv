@@ -122,6 +122,14 @@
    (SAST-2026-12 L1; not reachable with the 3.0 length limits, which keep lines shorter); lines are now sized to fit
  * log messages print `?` for a client address `getnameinfo()` cannot convert, instead of an uninitialised buffer, and
    pass the address family's length to it (SAST-2026-12 L10)
+ * backend connect accounting (SAST-2026-12 L6)
+   - a failed connect to a Unix-socket backend counts towards its health: a dead one is marked unhealthy after
+     `health_threshold` failures and traffic fails over; it stayed healthy, and every failed attempt stayed in its
+     `connections_active` for good (skewing `leastconn` and the status file)
+   - `connect_timeout` also applies to a Unix listener's TCP backend; such a client waited for the OS timeout
+   - the status file counts a connection under the client's protocol when it opens, as it already did when it
+     closes: a Unix client with a TCP backend (or the reverse) made `active_tcp` (or `active_unix`) only grow
+   - a connection closed while connecting to a Unix backend (shutdown) is no longer closed a second time
  * TCP with a small `buffer_size`: transfers over loopback (a backend on the same host) or jumbo frames nearly
    stopped - 0.1 MiB/s for a download and 3-30 MiB/s for an upload at 16-32 KB, instead of hundreds of MiB/s
    - socket buffers were sized from `buffer_size`, which turns the kernel's autotuning off; a TCP window smaller
