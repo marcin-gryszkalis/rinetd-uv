@@ -11,8 +11,6 @@
 
 #include "types.h"
 
-static int const RINETD_LOG_BUFFER_SIZE = 2048;
-
 /* Lets GCC/Clang check each call's format string against its arguments
    (-Wformat): a mismatch reads garbage from the stack at run time, and a
    non-literal format would be a format-string vulnerability. */

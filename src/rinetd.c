@@ -25,7 +25,12 @@
 #   include <getopt.h>
 #   include <unistd.h>
 #   include <sys/time.h>
+#   include <sys/stat.h>
 #endif /* _WIN32 */
+
+#ifndef O_NOFOLLOW
+#   define O_NOFOLLOW 0
+#endif
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -127,6 +132,7 @@ static void installConfiguration(YamlConfig *config);
 static void finishReload(void);
 
 static void registerPID(char const *pid_file_name);
+static void unregisterPID(void);
 
 /* Signal handlers */
 #if !_WIN32
@@ -729,12 +735,16 @@ static void installConfiguration(YamlConfig *config)
     }
     if (logFileName) {
         uv_fs_t req;
-        logFd = uv_fs_open(NULL, &req, logFileName, O_WRONLY | O_CREAT | O_APPEND, 0644, NULL);
+        /* Not through a symlink: whoever can write the log directory could point it at any file, which root would
+           then append to (SAST-2026-12 L3). libuv adds O_CLOEXEC. */
+        logFd = uv_fs_open(NULL, &req, logFileName, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0644, NULL);
         uv_fs_req_cleanup(&req);
-        if (logFd < 0) {
+        if (logFd == UV_ELOOP)
+            logError("could not open %s to append: it is a symbolic link (give the file's real path)\n", logFileName);
+        else if (logFd < 0)
             logError("could not open %s to append: %s\n", logFileName, uv_strerror((int)logFd));
+        if (logFd < 0)
             logFd = -1;
-        }
     }
 }
 
@@ -903,6 +913,49 @@ static size_t pipeSocketName(char const *path, int is_abstract, char *name_buf, 
     return len;
 }
 
+/* Device and inode of the socket file at path (not of a symlink's target); UV_ENOTSOCK if it is something else */
+static int socket_identity(char const *path, uint64_t *dev, uint64_t *ino)
+{
+#if !_WIN32
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return uv_translate_sys_error(errno);
+    if (!S_ISSOCK(st.st_mode))
+        return UV_ENOTSOCK;
+    *dev = (uint64_t)st.st_dev;
+    *ino = (uint64_t)st.st_ino;
+    return 0;
+#else
+    (void)path;
+    *dev = *ino = 0;
+    return 0;
+#endif
+}
+
+/*
+ * A socket file left by an earlier run would make the bind fail, so it is removed first - but only a socket: the path
+ * is unlinked as root, and a wrong one used to delete whatever file it named (SAST-2026-12 L3). Between the check and
+ * the unlink the file could be swapped only by someone who can write the directory, who could delete it anyway.
+ */
+static int remove_stale_socket(char const *path)
+{
+#if !_WIN32
+    uint64_t dev, ino;
+    int ret = socket_identity(path, &dev, &ino);
+    if (ret == UV_ENOENT)
+        return 0;
+    if (ret != 0)
+        return ret;
+    uv_fs_t req;
+    ret = uv_fs_unlink(NULL, &req, path, NULL);
+    uv_fs_req_cleanup(&req);
+    return ret == UV_ENOENT ? 0 : ret;
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
 /* Initialize and start libuv event handling for a server.
    Returns 0, or -1 after logging why. A handle that was initialized is then already being closed
    (server_handle_close_cb() releases the listener); at startup the caller exits, on a reload the
@@ -925,11 +978,13 @@ static int startServerListening(ServerInfo *srv)
         srv->uv_handle.pipe.data = srv;
         srv->handle_initialized = 1;
 
-        /* For filesystem sockets, remove any existing socket file */
+        /* For filesystem sockets, remove a socket file an earlier run left behind */
         if (!srv->fromIsAbstract && srv->fromUnixPath) {
-            uv_fs_t req;
-            uv_fs_unlink(NULL, &req, srv->fromUnixPath, NULL);
-            uv_fs_req_cleanup(&req);
+            ret = remove_stale_socket(srv->fromUnixPath);
+            if (ret != 0) {
+                what = "removing the old socket file";
+                goto fail;
+            }
         }
 
         /* Bind to Unix socket path */
@@ -952,6 +1007,8 @@ static int startServerListening(ServerInfo *srv)
             goto fail;
         }
         srv->socketFileCreated = !srv->fromIsAbstract;
+        if (srv->socketFileCreated)
+            socket_identity(srv->fromUnixPath, &srv->socketDev, &srv->socketIno);
 
         set_socket_buffer_sizes((uv_handle_t *)&srv->uv_handle.pipe);
 
@@ -1078,11 +1135,17 @@ static void server_handle_close_cb(uv_handle_t *handle)
     /* libuv has already closed the socket, just clear the fd */
     srv->fd = INVALID_SOCKET;
 
-    /* Unlink the socket file we created; after a failed bind the path may belong to someone else */
+    /* Unlink the socket file we created; after a failed bind the path may belong to someone else. libuv's uv_close()
+       has usually unlinked it already (unconditionally, which rinetd cannot prevent): from then until this callback
+       another process may bind the path, and its socket must stay. */
     if (srv->fromUnixPath && srv->socketFileCreated) {
-        uv_fs_t req;
-        uv_fs_unlink(NULL, &req, srv->fromUnixPath, NULL);
-        uv_fs_req_cleanup(&req);
+        uint64_t dev = 0, ino = 0;
+        if (socket_identity(srv->fromUnixPath, &dev, &ino) == 0 && dev == srv->socketDev && ino == srv->socketIno) {
+            uv_fs_t req;
+            uv_fs_unlink(NULL, &req, srv->fromUnixPath, NULL);
+            uv_fs_req_cleanup(&req);
+        }
+        srv->socketFileCreated = 0;
     }
 
     /* Free server resources */
@@ -3320,29 +3383,83 @@ RETSIGTYPE quit(int s)
     /* Close the event loop */
     uv_loop_close(main_loop);
 
+    unregisterPID();
+
     logInfo("graceful shutdown complete\n");
     exit(0);
 }
 
+#if !_WIN32
+/* Open for the process lifetime: the lock on it tells a second instance that this one is running */
+static int pidFd = -1;
+static char *pidFilePath = NULL;
+#endif
+
+/*
+ * fopen("w") as root followed a symlink and truncated its target, and let a second instance overwrite the PID of the
+ * first (SAST-2026-12 L3). The file is opened without following a symlink and without truncating, locked, and only
+ * then truncated and written; the lock is held until exit. Failing to write it is not fatal (non-Linux may lack
+ * /var/run), another instance holding it is; a filesystem without locks gets the file written unlocked.
+ */
 void registerPID(char const *pid_file_name)
 {
 #if !_WIN32
-    FILE *pid_file = fopen(pid_file_name, "w");
-    if (pid_file == NULL) {
-        /* non-fatal, non-Linux may lack /var/run... */
-        goto error;
-    } else {
-        fprintf(pid_file, "%d\n", getpid());
-        /* errors aren't fatal */
-        if (fclose(pid_file))
-            goto error;
+    int fd = open(pid_file_name, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        if (errno == ELOOP)
+            logError("PID file %s is a symbolic link: PID was not logged\n", pid_file_name);
+        else
+            logError("couldn't write to %s. PID was not logged (%m).\n", pid_file_name);
+        return;
     }
-    return;
-error:
-    logError("couldn't write to %s. PID was not logged (%m).\n", pid_file_name);
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        logError("PID file %s is not a regular file: PID was not logged\n", pid_file_name);
+        close(fd);
+        return;
+    }
+    struct flock lock = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+    if (fcntl(fd, F_SETLK, &lock) != 0) {
+        int err = errno;
+        if (err == EACCES || err == EAGAIN) {
+            logError("PID file %s is locked: another rinetd-uv is running with it (each instance needs a pid_file of its own)\n",
+                     pid_file_name);
+            exit(1);
+        }
+        /* No lock support (NFSv3 without lockd: ENOLCK, some FUSE and network filesystems: EOPNOTSUPP, EINVAL):
+           write the PID as before 3.0 rather than not at all; only the second-instance check is lost */
+        logWarning("couldn't lock %s (%s): PID is logged, but a second instance using it would not be detected\n",
+                   pid_file_name, strerror(err));
+    }
+    char text[32];
+    int len = snprintf(text, sizeof(text), "%ld\n", (long)getpid());
+    if (ftruncate(fd, 0) != 0 || write(fd, text, (size_t)len) != len) {
+        logError("couldn't write to %s. PID was not logged (%m).\n", pid_file_name);
+        close(fd);
+        return;
+    }
+    pidFd = fd;
+    pidFilePath = strdup(pid_file_name);
 #else
     /* add other systems with wherever they register processes */
     (void)pid_file_name;
+#endif
+}
+
+/* Remove the PID file at exit, if the path still names the file this process wrote */
+static void unregisterPID(void)
+{
+#if !_WIN32
+    if (pidFd < 0)
+        return;
+    struct stat ours, now;
+    if (pidFilePath && fstat(pidFd, &ours) == 0 && lstat(pidFilePath, &now) == 0 && ours.st_dev == now.st_dev
+        && ours.st_ino == now.st_ino)
+        unlink(pidFilePath);
+    close(pidFd);   /* releases the lock, after the unlink: a new instance cannot lock the file being removed */
+    pidFd = -1;
+    free(pidFilePath);
+    pidFilePath = NULL;
 #endif
 }
 

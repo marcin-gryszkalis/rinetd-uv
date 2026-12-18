@@ -413,6 +413,18 @@ Memory held for slow receivers (SAST-2026-12 H1): `max_pending_buffers` and `max
 | `test_small_buffer_keeps_throughput` | A `buffer_size` of 4, 16 and 32 KiB still moves at least 30 MiB/s each way over loopback (it used to stall at 0.1-30 MiB/s on timers: socket buffers too small for one 64 KiB segment) |
 | `TestConfiguration` | Accepted and rejected values (via `-t`), warnings for unbounded settings and a `max_memory` below one connection |
 
+### test_files.py - File Handling Tests
+
+Files rinetd-uv writes or removes, usually as root (SAST-2026-12 L1, L2, L3, L10). Each test starts its own rinetd-uv with a YAML file of its own.
+
+| Test | Description |
+|------|-------------|
+| `TestStatusFile` | Default mode `0640`, `status.mode` applied exactly, invalid modes rejected, a symlink at the path replaced (its target untouched), no descriptor or temp file left by failing writes (`RLIMIT_FSIZE` makes them short and then fail; Linux, `/proc`) |
+| `TestPidFile` | Written after locking (an old longer content does not survive), removed at SIGTERM, a second instance with the same file exits, a symlink is not followed, a file replaced meanwhile is not removed |
+| `test_log_file_symlink_not_followed` | A symlinked `log_file` is refused, its target untouched |
+| `TestUnixSocketFile` | A regular file at a listener path is not deleted (the rule fails), a stale socket is replaced, the socket is removed at exit |
+| `test_long_names_logged_whole` | A 256-character rule name is logged whole, with all fields after it |
+
 ### test_lb.py - Load Balancing Feature Tests
 
 Tests for YAML-based load balancing features including many:many forwarding, algorithms, health checking, and affinity.
@@ -489,6 +501,7 @@ test_suite/
 ├── test_reload.py        # SIGHUP reload tests
 ├── test_error_handling.py # Error recovery tests
 ├── test_flow_control.py  # Flow control (max_pending_buffers, max_memory)
+├── test_files.py         # Status, PID, log and Unix socket files; connection log lines
 ├── test_udp_send_queue.py # UDP replies queued after their session closed (uses udp_send_shim.c)
 ├── test_big.py           # Very large transfer tests (1:1 architecture)
 ├── requirements.txt      # Python dependencies

@@ -24,7 +24,11 @@ struct _status_config {
     char *file;
     int interval;           /* Seconds between writes */
     StatusFormat format;
+    int mode;               /* Permissions of the file, exactly (no umask) */
 };
+
+/* Not readable by everyone: the status shows rule and backend names, connection counts and traffic */
+#define RINETD_DEFAULT_STATUS_MODE 0640
 
 /* Global statistics (process lifetime) */
 typedef struct _global_stats GlobalStats;

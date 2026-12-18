@@ -151,6 +151,20 @@ static char *make_log_rule_name(const char *name)
 }
 
 /* Helper: parse integer with strict validation - returns -1 on error, sets error message */
+/* Octal permission bits such as "0640", at most max; -1 if invalid. Digits only: strtol() would also take a sign or
+   leading white space. */
+static int parse_octal_mode(char const *value, long max)
+{
+    if (!value || value[0] < '0' || value[0] > '7')
+        return -1;
+    char *end;
+    errno = 0;
+    long m = strtol(value, &end, 8);
+    if (*end != '\0' || errno == ERANGE || m > max)
+        return -1;
+    return (int)m;
+}
+
 static int parse_int_strict(const char *s, int min_val, int max_val, const char *field_name, char *error_msg, size_t error_msg_size)
 {
     if (!s || *s == '\0') {
@@ -1134,6 +1148,15 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 } else {
                     ctx->config->status.interval = val;
                 }
+            } else if (strcmp(ctx->current_key, "mode") == 0) {
+                /* No setuid, setgid or sticky bits on a data file */
+                int m = parse_octal_mode(value, 0777);
+                if (m < 0) {
+                    logError("invalid status.mode: %s (must be octal 0-777)\n", value);
+                    ctx->error = 1;
+                } else {
+                    ctx->config->status.mode = m;
+                }
             } else if (strcmp(ctx->current_key, "format") == 0) {
                 if (strcasecmp(value, "json") == 0)
                     ctx->config->status.format_json = 1;
@@ -1187,15 +1210,12 @@ static void process_scalar(ParserContext *ctx, const char *value)
                 if (val < 0) { logError("%s\n", err_msg); ctx->error = 1; }
                 else ctx->current_rule->max_pending_buffers = val;
             } else if (strcmp(ctx->current_key, "mode") == 0) {
-                /* Parse octal mode like "0660" */
-                char *end;
-                errno = 0;
-                long m = strtol(value, &end, 8);
-                if (*end != '\0' || end == value || errno == ERANGE || m < 0 || m > 07777) {
+                int m = parse_octal_mode(value, 07777);
+                if (m < 0) {
                     logError("invalid socket mode: %s (must be octal 0-7777)\n", value);
                     ctx->error = 1;
                 } else {
-                    ctx->current_rule->socketMode = (int)m;
+                    ctx->current_rule->socketMode = m;
                 }
             } else if (strcmp(ctx->current_key, "connect") == 0) {
                 /* Single connect destination as scalar: connect: "host:port/proto" */
@@ -1937,6 +1957,7 @@ YamlConfig *yaml_config_parse(const char *filename)
     config->status.file = NULL;
     config->status.interval = 30;
     config->status.format_json = 1;
+    config->status.mode = RINETD_DEFAULT_STATUS_MODE;
     config->stats_log_interval = 60;
 
     /* Backend connect timeout */
@@ -2198,6 +2219,7 @@ void yaml_config_apply_globals(YamlConfig *config)
         if (config->status.file && !statusConfig.file) { logError("out of memory for status filename\n"); exit(1); }
         statusConfig.interval = config->status.interval;
         statusConfig.format = config->status.format_json ? STATUS_FORMAT_JSON : STATUS_FORMAT_TEXT;
+        statusConfig.mode = config->status.mode;
         statsLogInterval = config->stats_log_interval;
     }
 }

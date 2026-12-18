@@ -31,7 +31,8 @@ StatusConfig statusConfig = {
     .enabled = 0,
     .file = NULL,
     .interval = 30,
-    .format = STATUS_FORMAT_JSON
+    .format = STATUS_FORMAT_JSON,
+    .mode = RINETD_DEFAULT_STATUS_MODE
 };
 int statsLogInterval = 60;
 
@@ -50,15 +51,18 @@ typedef struct {
     char *content;
     char temp_path[PATH_MAX];
     char *final_path;
-    uv_file fd;
+    size_t written;         /* bytes of content in the file so far: a write may take only part of the buffer */
+    uv_file fd;             /* -1 when not open */
     int phase;
 } StatusWriteContext;
 
+/* The mode is set on the descriptor before any content is written: by path (after close) it followed a symlink that
+   another user could put there in a writable directory (SAST-2026-12 L2), and the content was briefly 0600 anyway. */
 enum {
     PHASE_MKSTEMP,
+    PHASE_FCHMOD,
     PHASE_WRITE,
     PHASE_CLOSE,
-    PHASE_CHMOD,
     PHASE_RENAME
 };
 
@@ -701,78 +705,94 @@ static void cleanup_status_context(StatusWriteContext *ctx)
     free(ctx);
 }
 
+/* Every failure ends here: the descriptor is closed and the temp file removed, or each failed write leaked both */
+static void status_write_failed(StatusWriteContext *ctx, char const *what, int err)
+{
+    logWarning("status file %s: %s failed: %s\n", ctx->final_path, what, uv_strerror(err));
+    uv_fs_t req;
+    if (ctx->fd >= 0) {
+        uv_fs_close(NULL, &req, ctx->fd, NULL);
+        uv_fs_req_cleanup(&req);
+        ctx->fd = -1;
+    }
+    if (ctx->temp_path[0] && ctx->phase > PHASE_MKSTEMP) {
+        uv_fs_unlink(NULL, &req, ctx->temp_path, NULL);
+        uv_fs_req_cleanup(&req);
+    }
+    cleanup_status_context(ctx);
+}
+
+static void status_write_rest(StatusWriteContext *ctx)
+{
+    ctx->phase = PHASE_WRITE;
+    ctx->req.data = ctx;
+    uv_buf_t rest = uv_buf_init(ctx->content + ctx->written, (unsigned int)(ctx->buffer.len - ctx->written));
+    int r = uv_fs_write(main_loop, &ctx->req, ctx->fd, &rest, 1, (int64_t)ctx->written, status_fs_cb);
+    if (r < 0)
+        status_write_failed(ctx, "write", r);
+}
+
 static void status_fs_cb(uv_fs_t *req)
 {
     StatusWriteContext *ctx = req->data;
-
-    if (req->result < 0) {
-        logWarning("Status file operation failed (phase %d): %s\n", ctx->phase, uv_strerror(req->result));
-        /* Try to clean up temp file if it was created */
-        if (ctx->phase > PHASE_MKSTEMP && ctx->temp_path[0]) {
-            uv_fs_t unlink_req;
-            uv_fs_unlink(NULL, &unlink_req, ctx->temp_path, NULL);
-            uv_fs_req_cleanup(&unlink_req);
-        }
-        cleanup_status_context(ctx);
-        return;
-    }
+    ssize_t result = req->result;
 
     /* Copy temp path from mkstemp BEFORE cleanup frees req->path */
-    if (ctx->phase == PHASE_MKSTEMP && req->path) {
+    if (ctx->phase == PHASE_MKSTEMP && result >= 0 && req->path) {
         strncpy(ctx->temp_path, req->path, sizeof(ctx->temp_path) - 1);
         ctx->temp_path[sizeof(ctx->temp_path) - 1] = '\0';
     }
-
     uv_fs_req_cleanup(req);
 
+    static char const *const phase_names[] = { "create", "chmod", "write", "close", "rename" };
+    if (result < 0) {
+        status_write_failed(ctx, phase_names[ctx->phase], (int)result);
+        return;
+    }
+
+    int r;
+    uv_file fd;
     switch (ctx->phase) {
     case PHASE_MKSTEMP:
-        ctx->fd = req->result;
-
-        ctx->phase = PHASE_WRITE;
+        ctx->fd = (uv_file)result;
+        ctx->phase = PHASE_FCHMOD;
         ctx->req.data = ctx;
-        int r = uv_fs_write(main_loop, &ctx->req, ctx->fd, &ctx->buffer, 1, 0, status_fs_cb);
-        if (r < 0) {
-            logWarning("uv_fs_write failed synchronously: %s\n", uv_strerror(r));
-            cleanup_status_context(ctx);
-        }
+        r = uv_fs_fchmod(main_loop, &ctx->req, ctx->fd, statusConfig.mode, status_fs_cb);
+        if (r < 0)
+            status_write_failed(ctx, "chmod", r);
+        break;
+
+    case PHASE_FCHMOD:
+        status_write_rest(ctx);
         break;
 
     case PHASE_WRITE:
+        /* A full disk can take part of the buffer and then report 0: never loop on that */
+        if (result == 0) {
+            status_write_failed(ctx, "write", UV_EIO);
+            break;
+        }
+        ctx->written += (size_t)result;
+        if (ctx->written < ctx->buffer.len) {
+            status_write_rest(ctx);
+            break;
+        }
         ctx->phase = PHASE_CLOSE;
         ctx->req.data = ctx;
-        r = uv_fs_close(main_loop, &ctx->req, ctx->fd, status_fs_cb);
-        if (r < 0) {
-            logWarning("uv_fs_close failed synchronously: %s\n", uv_strerror(r));
-            cleanup_status_context(ctx);
-        }
+        fd = ctx->fd;
+        ctx->fd = -1;               /* closed whatever the result: close() must not be retried */
+        r = uv_fs_close(main_loop, &ctx->req, fd, status_fs_cb);
+        if (r < 0)
+            status_write_failed(ctx, "close", r);
         break;
 
     case PHASE_CLOSE:
-        /* Apply permissions: 0666 & ~umask */
-        ctx->phase = PHASE_CHMOD;
-        ctx->req.data = ctx;
-        r = uv_fs_chmod(main_loop, &ctx->req, ctx->temp_path, 0644, status_fs_cb);
-        if (r < 0) {
-            logWarning("uv_fs_chmod failed synchronously: %s\n", uv_strerror(r));
-            cleanup_status_context(ctx);
-        }
-        break;
-
-    case PHASE_CHMOD:
-        /* Rename to final location */
+        /* rename() replaces a symlink at the final path, it does not follow it */
         ctx->phase = PHASE_RENAME;
         ctx->req.data = ctx;
         r = uv_fs_rename(main_loop, &ctx->req, ctx->temp_path, ctx->final_path, status_fs_cb);
-        if (r < 0) {
-            logWarning("uv_fs_rename failed synchronously: %s\n", uv_strerror(r));
-            if (ctx->temp_path[0]) {
-                uv_fs_t unlink_req;
-                uv_fs_unlink(NULL, &unlink_req, ctx->temp_path, NULL);
-                uv_fs_req_cleanup(&unlink_req);
-            }
-            cleanup_status_context(ctx);
-        }
+        if (r < 0)
+            status_write_failed(ctx, "rename", r);
         break;
 
     case PHASE_RENAME:
@@ -792,6 +812,7 @@ void stats_write_status_file(void)
         logWarning("Cannot allocate status write context\n");
         return;
     }
+    ctx->fd = -1;
 
     /* Generate content */
     if (statusConfig.format == STATUS_FORMAT_JSON)
@@ -825,7 +846,7 @@ void stats_write_status_file(void)
     snprintf(ctx->temp_path, sizeof(ctx->temp_path), "%s/.rinetd-status-XXXXXX", dir);
     free(path_copy);
 
-    /* Start async chain: mkstemp -> write -> close -> chmod -> rename */
+    /* Start async chain: mkstemp -> fchmod -> write (until all is written) -> close -> rename */
     ctx->phase = PHASE_MKSTEMP;
     ctx->req.data = ctx;
 

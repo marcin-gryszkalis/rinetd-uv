@@ -201,6 +201,7 @@ struct _server_info {
     char *fromUnixPath;     /* Bind path */
     int fromIsAbstract;     /* 1 if abstract namespace (Linux-only) */
     int socketFileCreated;  /* our bind created fromUnixPath: unlink it on close, and only then */
+    uint64_t socketDev, socketIno;  /* which file that was: the path may name another one by the time it closes */
     mode_t socketMode;      /* File mode for Unix socket (0 = use default) */
 
     /* In ASCII, for logging purposes */

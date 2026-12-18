@@ -98,6 +98,20 @@ static char *format_timestamp(char *buf, size_t bufsize)
     return buf;
 }
 
+/* Numeric host and port of an IPv4/IPv6 address, "?" for each if it cannot be converted: the buffers are always
+   printable. The length passed must be the family's, as some libcs reject sizeof(struct sockaddr_storage). */
+static void format_ip_address(struct sockaddr_storage const *ss, char *host, size_t hostlen, char *port, size_t portlen)
+{
+    SOCKLEN_T len = ss->ss_family == AF_INET ? (SOCKLEN_T)sizeof(struct sockaddr_in)
+                  : ss->ss_family == AF_INET6 ? (SOCKLEN_T)sizeof(struct sockaddr_in6) : 0;
+    int flags = NI_NUMERICHOST | NI_NUMERICSERV;
+    if (len != 0 && getnameinfo((struct sockaddr const *)ss, len, host, hostlen, port, portlen, flags) == 0)
+        return;
+    snprintf(host, hostlen, "?");
+    if (port)
+        snprintf(port, portlen, "?");
+}
+
 /* Format connection discriminator into buffer. Returns pointer to buffer.
    Format: [src_ip:port/proto -> dst_ip:port/proto] or [unix:path -> unix:path] */
 static char *format_connection_id(char *buf, size_t bufsize, ConnectionInfo const *cnx)
@@ -119,8 +133,7 @@ static char *format_connection_id(char *buf, size_t bufsize, ConnectionInfo cons
         snprintf(src_addr, sizeof(src_addr), "unix-client");
     } else if (cnx->remoteAddress.ss_family == AF_INET || cnx->remoteAddress.ss_family == AF_INET6) {
         char port_buf[NI_MAXSERV];
-        getnameinfo((struct sockaddr *)&cnx->remoteAddress, sizeof(cnx->remoteAddress),
-            src_addr, sizeof(src_addr), port_buf, sizeof(port_buf), NI_NUMERICHOST | NI_NUMERICSERV);
+        format_ip_address(&cnx->remoteAddress, src_addr, sizeof(src_addr), port_buf, sizeof(port_buf));
         snprintf(src_port, sizeof(src_port), ":%s", port_buf);
     }
 
@@ -277,6 +290,46 @@ void logDebugConn(ConnectionInfo const *cnx, char const *fmt, ...)
 }
 
 
+/*
+ * One allocation per log line: the write request and the text it points to are freed together in log_write_cb(),
+ * which leaves no error path that frees one and leaks the other. req must stay the first member: the callback gets
+ * back only the uv_fs_t pointer.
+ */
+struct log_write {
+    uv_fs_t req;
+    char text[];
+};
+
+/*
+ * printf into a log_write sized to fit: *len gets the text length. A fixed buffer passed snprintf()'s untruncated
+ * length on as the write length, so a long line (Unix socket paths may be 4 KiB) wrote the heap behind the buffer into
+ * the log file (SAST-2026-12 L1); truncating instead would cut the result and byte counts that follow the names.
+ */
+RINETD_PRINTF(2, 3)
+static struct log_write *log_write_alloc(int *len, char const *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int needed = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    /* needed <= INT_MAX, so the sum below cannot wrap even with a 32-bit size_t */
+    if (needed <= 0)
+        return NULL;
+    struct log_write *w = malloc(sizeof(*w) + (size_t)needed + 1);
+    if (!w)
+        return NULL;
+    va_start(ap, fmt);
+    int written = vsnprintf(w->text, (size_t)needed + 1, fmt, ap);
+    va_end(ap);
+    /* The arguments did not change between the calls, so neither can the length */
+    if (written != needed) {
+        free(w);
+        return NULL;
+    }
+    *len = needed;
+    return w;
+}
+
 /* Connection event logging (to log file) */
 void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode result)
 {
@@ -284,7 +337,7 @@ void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode res
         thanks folks */
     int timz;
     char tstr[1024];
-    char addressText[NI_MAXHOST] = { '?' };
+    char addressText[NI_MAXHOST] = "?";
     struct tm t;
     get_gmtoff(&timz, &t);
     char sign = (timz < 0 ? '-' : '+');
@@ -298,8 +351,7 @@ void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode res
         if (cnx->remoteAddress.ss_family == AF_UNIX) {
             snprintf(addressText, sizeof(addressText), "unix-client");
         } else {
-            getnameinfo((struct sockaddr *)&cnx->remoteAddress, sizeof(cnx->remoteAddress),
-                addressText, sizeof(addressText), NULL, 0, NI_NUMERICHOST);
+            format_ip_address(&cnx->remoteAddress, addressText, sizeof(addressText), NULL, 0);
         }
         bytesOut = cnx->remote.totalBytesOut;
         bytesIn = cnx->remote.totalBytesIn;
@@ -329,12 +381,8 @@ void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode res
     if (result == logNotAllowed || result == logDenied)
         logInfo("%s %s\n", addressText, logMessages[result]);
     if (logFd != -1) {
-        char *log_buffer = malloc(RINETD_LOG_BUFFER_SIZE);
-        if (!log_buffer) {
-            return;
-        }
-
-        int len;
+        struct log_write *w;
+        int len = 0;
         if (logFormatCommon) {
             /* Fake a common log format log file in a way that
                 most web analyzers can do something interesting with.
@@ -348,33 +396,24 @@ void logEvent(ConnectionInfo const *cnx, ServerInfo const *srv, LogEventCode res
                 after several placeholders meant to fill the
                 positions frequently occupied by user agent,
                 referrer, and server name information. */
-            len = snprintf(log_buffer, RINETD_LOG_BUFFER_SIZE,
+            w = log_write_alloc(&len,
                            "%s - - [%s%c%.2d%.2d] \"GET /rinetd-services/%s/%d/%s/%d/%s HTTP/1.0\" 200 %llu - - - %llu\n",
                            addressText, tstr, sign, timz / 60, timz % 60, fromHost, (int)fromPort, toHost, (int)toPort, logMessages[result], (unsigned long long int)bytesOut, (unsigned long long int)bytesIn);
         } else {
             /* Write an rinetd-specific log entry with a
                 less goofy format. */
-            len = snprintf(log_buffer, RINETD_LOG_BUFFER_SIZE,
+            w = log_write_alloc(&len,
                            "%s%c%02d:%02d\t%s\t%s\t%d\t%s\t%d\t%llu\t%llu\t%s\n",
                            tstr, sign, timz / 60, timz % 60, addressText, fromHost, (int)fromPort, toHost, (int)toPort, (unsigned long long int)bytesIn, (unsigned long long int)bytesOut, logMessages[result]);
         }
 
-        if (len > 0) {
-            uv_fs_t *req = malloc(sizeof(uv_fs_t));
-            if (req) {
-                req->data = log_buffer;
-                uv_buf_t buf = uv_buf_init(log_buffer, len);
-                int ret = uv_fs_write(main_loop, req, logFd, &buf, 1, -1, log_write_cb);
-                if (ret < 0) {
-                    logError("uv_fs_write failed: %s\n", uv_strerror(ret));
-                    free(log_buffer);
-                    free(req);
-                }
-            } else {
-                free(log_buffer);
+        if (w) {
+            uv_buf_t buf = uv_buf_init(w->text, (unsigned int)len);
+            int ret = uv_fs_write(main_loop, &w->req, logFd, &buf, 1, -1, log_write_cb);
+            if (ret < 0) {
+                logError("uv_fs_write failed: %s\n", uv_strerror(ret));
+                free(w);
             }
-        } else {
-            free(log_buffer);
         }
     }
 }
@@ -383,13 +422,8 @@ static void log_write_cb(uv_fs_t *req)
 {
     if (req->result < 0)
         logError("Async log write failed: %s\n", uv_strerror((int)req->result));
-
-    /* Free the buffer stored in req->data */
-    if (req->data)
-        free(req->data);
-
     uv_fs_req_cleanup(req);
-    free(req);
+    free((struct log_write *)req);
 }
 
 

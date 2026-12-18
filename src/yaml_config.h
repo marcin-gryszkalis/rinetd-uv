@@ -15,6 +15,7 @@ struct _yaml_status_config {
     char *file;
     int interval;       /* Seconds between writes (default: 30) */
     int format_json;    /* 1 = JSON (default), 0 = text */
+    int mode;           /* file permissions (default: RINETD_DEFAULT_STATUS_MODE) */
 };
 
 /* Result structure for YAML parsing */

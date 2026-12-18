@@ -286,9 +286,13 @@ Use \f[CR]mode: \(dq0660\(dq\f[R] to set explicit permissions.
 network namespace \- use with caution.
 The \f[CR]mode\f[R] option has no effect on abstract sockets.
 .IP "3." 3
-\f[B]Socket cleanup\f[R]: Filesystem sockets are removed before bind,
-and on shutdown or reload if \f[B]rinetd\-uv\f[R] created them (not
-after a failed bind, when the path may belong to another program).
+\f[B]Socket cleanup\f[R]: A socket file left at the path (e.g.\ by an
+instance that crashed) is removed before bind; anything else there \- a
+regular file, a directory, a symlink \- is never removed, and the rule
+fails to start.
+On shutdown or reload the socket is removed if \f[B]rinetd\-uv\f[R]
+created it (not after a failed bind, when the path may belong to another
+program).
 .PP
 \f[B]Limitations:\f[R]
 .IP \(bu 2
@@ -737,7 +741,7 @@ T{
 T}@T{
 (none)
 T}@T{
-Path to log file
+Path to log file (must not be a symbolic link)
 T}
 T{
 \f[CR]log_common\f[R]
@@ -751,7 +755,8 @@ T{
 T}@T{
 /var/run/rinetd\-uv.pid
 T}@T{
-Path to PID file
+Path to PID file (must not be a symbolic link; locked while running,
+each instance needs its own)
 T}
 T{
 \f[CR]buffer_size\f[R]
@@ -868,6 +873,14 @@ T}@T{
 json
 T}@T{
 Status file format: \f[CR]json\f[R] or \f[CR]text\f[R]
+T}
+T{
+\f[CR]status.mode\f[R]
+T}@T{
+0640
+T}@T{
+Status file permissions, octal (0\-0777); applied exactly, the umask
+does not change it
 T}
 T{
 \f[CR]stats_log_interval\f[R]
@@ -1109,6 +1122,10 @@ formats: tab\-delimited and web server\-style \(lqcommon log format\(rq.
 .PP
 By default, \f[B]rinetd\-uv\f[R] does not produce a log file.
 To activate logging, set the \f[CR]log_file\f[R] option.
+The file is opened for appending and created if missing; a symbolic link
+is refused (whoever can write the directory could otherwise point it at
+any file, which \f[B]rinetd\-uv\f[R], usually running as root, would
+append to), so give the real path.
 By default, \f[B]rinetd\-uv\f[R] logs in a simple tab\-delimited format
 containing the following information:
 .IP \(bu 2
@@ -1156,8 +1173,17 @@ global\f[B]:\f[R]
     file\f[B]:\f[R] /var/log/rinetd\-uv_status.json
     interval\f[B]:\f[R] 30
     format\f[B]:\f[R] json
+    mode\f[B]:\f[R] \(dq0640\(dq
   stats_log_interval\f[B]:\f[R] 60
 .EE
+.PP
+The file is written to a temporary file in the same directory and
+renamed over the old one, so a reader never sees a partial file; a
+symlink at \f[CR]status.file\f[R] is replaced, not followed.
+A failed write (e.g.\ a full disk) is logged and leaves the previous
+file in place.
+The directory should not be writable by other users: they could replace
+the temporary file before the rename.
 .SS JSON Output Format
 The JSON status file includes:
 .IP
@@ -1294,7 +1320,10 @@ The status output intentionally omits sensitive information: \- \f[B]No
 IP addresses or hostnames\f[R] are exposed in the status file \- Backend
 servers are identified by their \f[B]name\f[R] field only \- For YAML
 rules, backend names are auto\-generated as
-\f[CR]{rule\-name}\-backend\-{N}\f[R] if not explicitly set
+\f[CR]{rule\-name}\-backend\-{N}\f[R] if not explicitly set \- The file
+is readable by its owner and group only (\f[CR]status.mode\f[R], default
+\f[CR]0640\f[R]): rule and backend names, connection counts and traffic
+still describe the setup
 .SS Load Balancing (YAML only)
 When a YAML rule has multiple backends, load balancing is automatically
 enabled.
@@ -1587,6 +1616,7 @@ global\f[B]:\f[R]
     file\f[B]:\f[R] /var/log/rinetd\-uv_status.json
     interval\f[B]:\f[R] 30            # Write interval in seconds (default\f[B]: \f[R]30)
     format\f[B]:\f[R] json            # json or text (default\f[B]: \f[R]json)
+    mode\f[B]:\f[R] \(dq0640\(dq            \f[I]# File permissions (default: 0640)\f[R]
   stats_log_interval\f[B]:\f[R] 60    # Log summary interval, 0 to disable (default\f[B]: \f[R]60)
 
   \f[I]# Global access control (applied to all rules before per\-rule rules)\f[R]
@@ -1761,6 +1791,21 @@ server that responds while it reads (e.g.\ an echo service), now blocks
 once the buffers along the way are full \- as it would on a direct
 connection; previously \f[B]rinetd\-uv\f[R] absorbed any amount.
 \f[CR]max_pending_buffers: 0\f[R] restores the old behaviour
+.IP \(bu 2
+since 3.0 \f[CR]log_file\f[R] and \f[CR]pid_file\f[R] must not be
+symbolic links (the file is not opened; for \f[CR]pid_file\f[R] startup
+continues without one), and the PID file is locked: a second instance
+with the same \f[CR]pid_file\f[R] exits at startup (on a filesystem
+without lock support, such as NFSv3 without lockd, the PID is written
+unlocked with a warning).
+The PID file is removed at shutdown
+.IP \(bu 2
+since 3.0 the status file is created with mode \f[CR]0640\f[R] instead
+of \f[CR]0644\f[R] (\f[CR]status.mode\f[R] sets it)
+.IP \(bu 2
+since 3.0 a regular file (or anything but a socket) at a Unix
+listener\(cqs path is no longer deleted to make room for the socket; the
+rule fails to start
 .IP \(bu 2
 original rinetd mentioned possibility to proxy traffic between differen
 protocols (UDP <\-> TCP), in \f[B]rinetd\-uv\f[R] it\(cqs not possible

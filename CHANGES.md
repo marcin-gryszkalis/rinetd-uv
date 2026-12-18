@@ -106,6 +106,22 @@
    (send buffer full) finished after the session was evicted, timed out or dropped by a reload, and its callback
    wrote to the freed session - a session is now kept until its last send has finished, and the queued reply is
    still delivered
+ * **INCOMPATIBILITY** files written or removed as root are handled safely (SAST-2026-12 L2, L3)
+   - status file: permissions set on the descriptor before anything is written (they were set by path after close,
+     following a symlink another user could put there); every failed step closes the descriptor and removes the
+     temporary file (a failed write leaked one descriptor per interval); short writes are completed; new
+     `status.mode` (octal, default `0640` - was `0644`, the file names rules and backends)
+   - `log_file` and `pid_file` are opened without following a symlink (a symlinked one is refused with an error):
+     the PID file was truncated through one; the PID file is locked and truncated only once locked, so a second
+     instance with the same `pid_file` exits at startup instead of overwriting the first one's PID (on a
+     filesystem without lock support, such as NFSv3 without lockd, it is written unlocked with a warning); it is
+     removed at shutdown if it is still the file written
+   - Unix listeners remove only a socket file left at their path before binding; a regular file there (a wrong
+     path) was deleted; on close only the socket that was bound is removed, not one bound at the path since
+ * connection log: a line longer than its 2048-byte buffer wrote heap memory behind the buffer into the log file
+   (SAST-2026-12 L1; not reachable with the 3.0 length limits, which keep lines shorter); lines are now sized to fit
+ * log messages print `?` for a client address `getnameinfo()` cannot convert, instead of an uninitialised buffer, and
+   pass the address family's length to it (SAST-2026-12 L10)
  * TCP with a small `buffer_size`: transfers over loopback (a backend on the same host) or jumbo frames nearly
    stopped - 0.1 MiB/s for a download and 3-30 MiB/s for an upload at 16-32 KB, instead of hundreds of MiB/s
    - socket buffers were sized from `buffer_size`, which turns the kernel's autotuning off; a TCP window smaller

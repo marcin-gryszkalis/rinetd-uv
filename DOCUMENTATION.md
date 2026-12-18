@@ -208,7 +208,7 @@ rules:
 
 1. **Filesystem permissions**: By default, the socket file permissions are determined by the process umask. Use `mode: "0660"` to set explicit permissions.
 2. **Abstract sockets**: Accessible by any process in the same network namespace - use with caution. The `mode` option has no effect on abstract sockets.
-3. **Socket cleanup**: Filesystem sockets are removed before bind, and on shutdown or reload if **rinetd-uv** created them (not after a failed bind, when the path may belong to another program).
+3. **Socket cleanup**: A socket file left at the path (e.g. by an instance that crashed) is removed before bind; anything else there - a regular file, a directory, a symlink - is never removed, and the rule fails to start. On shutdown or reload the socket is removed if **rinetd-uv** created it (not after a failed bind, when the path may belong to another program).
 
 **Limitations:**
 
@@ -455,9 +455,9 @@ Global options configure server-wide behavior. All settings are optional and hav
 
 | Name | Default | Description |
 |------|---------|-------------|
-| `log_file` | (none) | Path to log file |
+| `log_file` | (none) | Path to log file (must not be a symbolic link) |
 | `log_common` | false | Use Apache-style common log format |
-| `pid_file` | /var/run/rinetd-uv.pid | Path to PID file |
+| `pid_file` | /var/run/rinetd-uv.pid | Path to PID file (must not be a symbolic link; locked while running, each instance needs its own) |
 | `buffer_size` | 65536 | I/O buffer size in bytes (1024-1048576) |
 | `dns_refresh` | 600 | Default DNS refresh interval in seconds (0 = disabled) |
 | `dns_multi_ip_expand` | true | Expand backends when DNS returns multiple IPs |
@@ -474,6 +474,7 @@ Global options configure server-wide behavior. All settings are optional and hav
 | `status.file` | (none) | Path to status file |
 | `status.interval` | 30 | Status file write interval in seconds |
 | `status.format` | json | Status file format: `json` or `text` |
+| `status.mode` | 0640 | Status file permissions, octal (0-0777); applied exactly, the umask does not change it |
 | `stats_log_interval` | 60 | Log summary interval in seconds (0 = disabled) |
 
 #### Buffer Size
@@ -607,7 +608,7 @@ The maximum number of concurrent UDP connections (backend sockets) per forwardin
 
 **rinetd-uv** is able to produce a log file in either of two formats: tab-delimited and web server-style "common log format".
 
-By default, **rinetd-uv** does not produce a log file. To activate logging, set the `log_file` option. By default, **rinetd-uv** logs in a simple tab-delimited format containing the following information:
+By default, **rinetd-uv** does not produce a log file. To activate logging, set the `log_file` option. The file is opened for appending and created if missing; a symbolic link is refused (whoever can write the directory could otherwise point it at any file, which **rinetd-uv**, usually running as root, would append to), so give the real path. By default, **rinetd-uv** logs in a simple tab-delimited format containing the following information:
 
 - Date and time
 - Client address
@@ -636,8 +637,11 @@ global:
     file: /var/log/rinetd-uv_status.json
     interval: 30
     format: json
+    mode: "0640"
   stats_log_interval: 60
 ```
+
+The file is written to a temporary file in the same directory and renamed over the old one, so a reader never sees a partial file; a symlink at `status.file` is replaced, not followed. A failed write (e.g. a full disk) is logged and leaves the previous file in place. The directory should not be writable by other users: they could replace the temporary file before the rename.
 
 ##### JSON Output Format
 
@@ -773,6 +777,7 @@ The status output intentionally omits sensitive information:
 - **No IP addresses or hostnames** are exposed in the status file
 - Backend servers are identified by their **name** field only
 - For YAML rules, backend names are auto-generated as `{rule-name}-backend-{N}` if not explicitly set
+- The file is readable by its owner and group only (`status.mode`, default `0640`): rule and backend names, connection counts and traffic still describe the setup
 
 ### Load Balancing (YAML only)
 
@@ -948,6 +953,7 @@ global:
     file: /var/log/rinetd-uv_status.json
     interval: 30            # Write interval in seconds (default: 30)
     format: json            # json or text (default: json)
+    mode: "0640"            # File permissions (default: 0640)
   stats_log_interval: 60    # Log summary interval, 0 to disable (default: 60)
 
   # Global access control (applied to all rules before per-rule rules)
@@ -1064,6 +1070,9 @@ A peer that stops reading keeps its connection open: flow control stops the othe
 - since 3.0 a UDP datagram longer than `buffer_size` is dropped and counted; before, its first `buffer_size` bytes were forwarded as if they were the whole datagram (see [Buffer Size](#buffer-size))
 - since 3.0 UDP listeners do not use `SO_REUSEADDR`, so another process cannot take over their port; as a consequence two UDP rules cannot share a port when one of them listens on the wildcard address (e.g. `0.0.0.0` and `127.0.0.1` on the same port)
 - since 3.0 TCP and Unix connections have flow control: at most `max_pending_buffers` buffers (default 16, 1 MiB with the default `buffer_size`) wait for each side, then reading from the other side stops until they are sent (see [Flow Control](#flow-control)). Before, data for a slow receiver was buffered without limit. A client that sends a large request without reading the response, to a server that responds while it reads (e.g. an echo service), now blocks once the buffers along the way are full - as it would on a direct connection; previously **rinetd-uv** absorbed any amount. `max_pending_buffers: 0` restores the old behaviour
+- since 3.0 `log_file` and `pid_file` must not be symbolic links (the file is not opened; for `pid_file` startup continues without one), and the PID file is locked: a second instance with the same `pid_file` exits at startup (on a filesystem without lock support, such as NFSv3 without lockd, the PID is written unlocked with a warning). The PID file is removed at shutdown
+- since 3.0 the status file is created with mode `0640` instead of `0644` (`status.mode` sets it)
+- since 3.0 a regular file (or anything but a socket) at a Unix listener's path is no longer deleted to make room for the socket; the rule fails to start
 - original rinetd mentioned possibility to proxy traffic between differen protocols (UDP <-> TCP), in **rinetd-uv** it's not possible due to fundamental protocol incompatibilities. See `TCP-UDP_MIXED_MODE.md` for technical details.
 
 ## PERFORMANCE NOTES
