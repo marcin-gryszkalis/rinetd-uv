@@ -105,7 +105,6 @@ static RinetdOptions options = {
 
 static int conf_file_explicit = 0;  /* Set to 1 if -c was used */
 
-static int forked = 0;
 static int config_reload_pending = 0;
 static YamlConfig *pendingConfig = NULL;   /* loaded by hup(), installed by finishReload() */
 static int listeners_closing = 0;          /* clearConfiguration() is closing the listeners */
@@ -126,6 +125,9 @@ static void cleanup_yaml_rules(void);
 
 static int readArgs(int argc, char **argv, RinetdOptions *options);
 static char const *findConfigFile(void);
+#if HAVE_DAEMON
+static char const *absoluteConfigPath(char const *path);
+#endif
 static void clearConfiguration(void);
 static YamlConfig *loadConfiguration(char const *file);
 static void installConfiguration(YamlConfig *config);
@@ -184,32 +186,46 @@ int main(int argc, char *argv[])
         exit(0);
     }
 
+#if !HAVE_DAEMON && !_WIN32
+    /* AIX and z/OS (both supported by libuv) have no daemon(). A fork() fallback was dropped: never built or tested
+       anywhere, and getting its session and stdio handling wrong goes unnoticed (a terminal's hangup reaching the
+       daemon reloads it). There the service manager (SRC on AIX) runs rinetd-uv with -f and detaches it itself. */
     if (!options.foreground) {
-#if HAVE_DAEMON
-        if (daemon(0, 0) != 0) {
-            logError("daemon() failed: %s\n", strerror(errno));
-            exit(1);
-        }
-        forked = 1;
-        log_set_forked(1);
-#elif HAVE_FORK
-        pid_t pid = fork();
-        if (pid < 0) {
-            logError("fork() failed: %s\n", strerror(errno));
-            exit(1);
-        }
-        if (pid > 0)
-            exit(0);
-        forked = 1;
-        log_set_forked(1);
-#endif
+        logError("this system has no daemon(): run rinetd-uv with -f, under a service manager to put it in the background\n");
+        exit(1);
     }
+#endif
+
+#if HAVE_DAEMON
+    /* The configuration is loaded before forking: an error is the command's exit status and message, it was only in
+       syslog after the parent had exited 0 (SAST-2026-12 I3). The load runs in /, where daemon() used to have moved
+       already, so relative paths in the configuration keep their meaning; only -c is taken from the caller's
+       directory, as on the command line it should be. */
+    if (!options.foreground) {
+        options.conf_file = absoluteConfigPath(options.conf_file);
+        if (chdir("/") != 0) {
+            logError("cannot change to /: %s\n", strerror(errno));
+            exit(1);
+        }
+    }
+#endif
 
     YamlConfig *config = loadConfiguration(options.conf_file);
     if (!config)
         exit(1);
     installConfiguration(config);
     initializeFromYamlRules();
+
+#if HAVE_DAEMON
+    /* Nothing runs yet that a fork would break: the libuv loop and its threads are created below */
+    if (!options.foreground) {
+        if (daemon(0, 0) != 0) {
+            logError("daemon() failed: %s\n", strerror(errno));
+            exit(1);
+        }
+        log_set_forked(1);
+    }
+#endif
 
     if (pidFileName || !options.foreground)
         registerPID(pidFileName ? pidFileName : RINETD_DEFAULT_PID_FILE);
@@ -3518,6 +3534,33 @@ void initializeFromYamlRules(void)
     }
 
 }
+
+#if HAVE_DAEMON
+/*
+ * The daemon runs in /, so a relative -c path is made absolute before it goes there: the start, every reload and the
+ * include patterns (relative to the main file's directory) use it. Not realpath(): a symlinked configuration is followed
+ * again at each reload, so that pointing the link elsewhere and sending SIGHUP loads the new file.
+ */
+static char const *absoluteConfigPath(char const *path)
+{
+    if (!path || path[0] == '/')
+        return path;
+    char *cwd = getcwd(NULL, 0);
+    if (!cwd) {
+        logError("cannot make %s absolute, the current directory is unknown: %s\n", path, strerror(errno));
+        exit(1);
+    }
+    size_t len = strlen(cwd) + 1 + strlen(path) + 1;
+    char *absolute = malloc(len);
+    if (!absolute) {
+        logError("malloc failed for the configuration path\n");
+        exit(1);
+    }
+    snprintf(absolute, len, "%s/%s", cwd, path);
+    free(cwd);
+    return absolute;
+}
+#endif
 
 static char const *findConfigFile(void)
 {

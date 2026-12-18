@@ -37,7 +37,6 @@ include(CheckTypeSize)
 
 # Check for functions
 check_function_exists(daemon HAVE_DAEMON)
-check_function_exists(fork HAVE_FORK)
 
 # Check for headers
 check_include_file(errno.h HAVE_ERRNO_H)

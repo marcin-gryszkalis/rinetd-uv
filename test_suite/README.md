@@ -435,6 +435,16 @@ Backend connect failures and connection counters (SAST-2026-12 L6). Each test st
 | `test_status_counts_by_client_protocol` | Unix client with a TCP backend and TCP client with a Unix backend: every connection counted under the client's protocol, none left active |
 | `test_unix_listener_connect_timeout` | `connect_timeout` closes a Unix client's connection to a non-routable TCP backend in about 2 s (skipped if TEST-NET-1 answers) |
 
+### test_daemon.py - Daemon Mode Tests
+
+Startup without `-f` (SAST-2026-12 I3). Each test runs rinetd-uv from its temporary directory and stops the daemon through its PID file.
+
+| Test | Description |
+|------|-------------|
+| `test_bad_configuration_fails_the_command` | A configuration error is printed and the command exits 1, no daemon is left |
+| `test_missing_configuration_fails_the_command` | A missing file fails the command, reported with its absolute path |
+| `test_relative_path_used_at_start_reload_and_include` | A relative `-c` path and a relative `include` pattern work at startup and after SIGHUP; the daemon runs in `/` (Linux) |
+
 ### test_lb.py - Load Balancing Feature Tests
 
 Tests for YAML-based load balancing features including many:many forwarding, algorithms, health checking, and affinity.
@@ -513,6 +523,7 @@ test_suite/
 ├── test_flow_control.py  # Flow control (max_pending_buffers, max_memory)
 ├── test_files.py         # Status, PID, log and Unix socket files; connection log lines
 ├── test_backend_accounting.py # Backend connect failures, timeouts and counters (Unix and TCP)
+├── test_daemon.py        # Daemon mode: configuration checked before forking, relative -c path
 ├── test_udp_send_queue.py # UDP replies queued after their session closed (uses udp_send_shim.c)
 ├── test_big.py           # Very large transfer tests (1:1 architecture)
 ├── requirements.txt      # Python dependencies

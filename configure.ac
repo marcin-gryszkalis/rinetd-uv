@@ -45,7 +45,7 @@ AC_FUNC_FORK
 #XXX: disabled because of cross-compilation issues
 #AC_FUNC_MALLOC
 AC_FUNC_STRFTIME
-AC_CHECK_FUNCS([gethostbyname memset select socket strstr daemon fork sigaction])
+AC_CHECK_FUNCS([gethostbyname memset select socket strstr daemon sigaction])
 
 AC_CONFIG_FILES([Makefile])
 AC_CONFIG_FILES([src/Makefile])

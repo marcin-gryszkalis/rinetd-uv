@@ -79,10 +79,10 @@ docker run \
 ## OPTIONS
 
 **-f**
-:   Run **rinetd-uv** in the foreground, without forking to the background.
+:   Run **rinetd-uv** in the foreground, without forking to the background. Without **-f** the configuration is loaded first and **rinetd-uv** forks only when it is usable: a configuration error is printed and the command exits with status 1. Errors that show only when listening (an address already in use) are logged by the daemon. The daemon runs in `/`, so relative paths in the configuration (`log_file`, `pid_file`, `status.file`, Unix sockets) are relative to `/` in the background and to the current directory with **-f**; give absolute paths. On a system without `daemon()` (AIX, z/OS) **-f** is required; a service manager puts **rinetd-uv** in the background there.
 
 **-c** *configuration*
-:   Specify an alternate configuration file.
+:   Specify an alternate configuration file. A relative path is relative to the current directory, also in the background: it is made absolute at startup and reloads read the same file. A symbolic link is followed again at each reload.
 
 **-t**
 :   Check the configuration and exit with status 0 if it is usable, 1 if not. The file is loaded exactly as at startup or on a reload - YAML, included files, host name resolution, access rules - but nothing is bound and no PID or log file is written. Run it before sending SIGHUP to learn whether the reload will be accepted. It cannot tell whether the listen addresses are free.
@@ -712,6 +712,8 @@ The JSON status file includes:
   ]
 }
 ```
+
+The per-protocol counters (`active_tcp`, `total_unix`, ...) count a connection under the protocol of the listener the client came in on: a TCP client forwarded to a Unix socket counts as TCP. Per-backend numbers are in `rules`.
 
 ##### Text Output Format
 

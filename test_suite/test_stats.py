@@ -266,12 +266,12 @@ def test_unix_socket_stats(rinetd, unix_echo_server, tmp_path):
     with open(status_file, 'r') as f:
         status = json.load(f)
 
-    # Note: When forwarding TCP to Unix socket, the connection is tracked by
-    # the backend protocol (Unix), not the frontend protocol (TCP)
+    # Connections are counted by the client's (listener's) protocol, when they open as when they close: TCP here,
+    # although the backend is a Unix socket (test_backend_accounting.py covers both directions)
     conns = status['connections']
     assert conns['total'] >= 3
-    # Connections are counted by backend protocol
-    assert conns['total_unix'] >= 3  # Backend is Unix socket
+    assert conns['total_tcp'] >= 3
+    assert conns['total_unix'] == 0
 
 
 def test_status_file_updates(rinetd, tcp_echo_server, tmp_path):

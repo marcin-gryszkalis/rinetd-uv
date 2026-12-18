@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-18" />
+  <meta name="dcterms.date" content="2026-12-19" />
   <title>rinetd-uv - internet redirection server</title>
   <style>
     /* Default styles provided by pandoc.
@@ -98,7 +98,7 @@
 <body>
 <header id="title-block-header">
 <h1 class="title">rinetd-uv - internet redirection server</h1>
-<p class="date">2026-12-18</p>
+<p class="date">2026-12-19</p>
 </header>
 <nav id="TOC" role="doc-toc">
 <ul>
@@ -212,11 +212,25 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="
 <dt><strong>-f</strong></dt>
 <dd>
 Run <strong>rinetd-uv</strong> in the foreground, without forking to the
-background.
+background. Without <strong>-f</strong> the configuration is loaded
+first and <strong>rinetd-uv</strong> forks only when it is usable: a
+configuration error is printed and the command exits with status 1.
+Errors that show only when listening (an address already in use) are
+logged by the daemon. The daemon runs in <code>/</code>, so relative
+paths in the configuration (<code>log_file</code>,
+<code>pid_file</code>, <code>status.file</code>, Unix sockets) are
+relative to <code>/</code> in the background and to the current
+directory with <strong>-f</strong>; give absolute paths. On a system
+without <code>daemon()</code> (AIX, z/OS) <strong>-f</strong> is
+required; a service manager puts <strong>rinetd-uv</strong> in the
+background there.
 </dd>
 <dt><strong>-c</strong> <em>configuration</em></dt>
 <dd>
-Specify an alternate configuration file.
+Specify an alternate configuration file. A relative path is relative to
+the current directory, also in the background: it is made absolute at
+startup and reloads read the same file. A symbolic link is followed
+again at each reload.
 </dd>
 <dt><strong>-t</strong></dt>
 <dd>
@@ -1197,6 +1211,10 @@ class="sourceCode json"><code class="sourceCode json"><span id="cb25-1"><a href=
 <span id="cb25-61"><a href="#cb25-61" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
 <span id="cb25-62"><a href="#cb25-62" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
 <span id="cb25-63"><a href="#cb25-63" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>The per-protocol counters (<code>active_tcp</code>,
+<code>total_unix</code>, …) count a connection under the protocol of the
+listener the client came in on: a TCP client forwarded to a Unix socket
+counts as TCP. Per-backend numbers are in <code>rules</code>.</p>
 <h5 id="text-output-format">Text Output Format</h5>
 <p>The text format provides a human-readable summary:</p>
 <pre><code>rinetd-uv Status Report

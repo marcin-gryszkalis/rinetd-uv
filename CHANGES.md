@@ -122,6 +122,14 @@
    (SAST-2026-12 L1; not reachable with the 3.0 length limits, which keep lines shorter); lines are now sized to fit
  * log messages print `?` for a client address `getnameinfo()` cannot convert, instead of an uninitialised buffer, and
    pass the address family's length to it (SAST-2026-12 L10)
+ * daemon mode (no `-f`) loads the configuration before forking (SAST-2026-12 I3)
+   - a configuration error is printed and the command exits with status 1; it exited 0 and the error went only to
+     syslog, so init scripts and `Type=forking` services saw a successful start
+   - a relative `-c` path is relative to the current directory; the daemon looked for it in `/` (where it runs),
+     at startup, at every reload and for relative `include` patterns
+   - relative paths inside the configuration still resolve against `/` in daemon mode
+   - **INCOMPATIBILITY** on a system without `daemon()` (AIX, z/OS) `-f` is required: the untested `fork()`
+     fallback is removed (it did not start a new session, so closing the terminal reloaded the daemon)
  * backend connect accounting (SAST-2026-12 L6)
    - a failed connect to a Unix-socket backend counts towards its health: a dead one is marked unhealthy after
      `health_threshold` failures and traffic fails over; it stayed healthy, and every failed attempt stayed in its
