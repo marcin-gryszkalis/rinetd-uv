@@ -249,7 +249,7 @@ class TestOversizedDatagrams:
         p = oversized
         for _ in range(50):
             p.send(2 * p.BUFFER)
-            # The listener's receive buffer is sized from buffer_size: a burst would be dropped by the kernel
+            # A burst of 50 would overflow the listener's receive buffer and be dropped by the kernel
             time.sleep(0.005)
         p.send(10, b"q")                     # processed after the 50, in order
         assert _recv_or_none(p.backend, 2) == b"q" * 10

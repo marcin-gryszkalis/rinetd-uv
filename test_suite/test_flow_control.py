@@ -386,6 +386,59 @@ def test_max_memory_closes_the_largest_connection(start):
         big.close()
 
 
+def pump(conn, stopped):
+    """Backend handler: send as fast as the connection takes it, until the test stops"""
+    chunk = bytes(256 * 1024)
+    while not stopped.is_set():
+        conn.sendall(chunk)
+
+
+def sink(counter):
+    """Backend handler: read until EOF, adding the bytes to counter[0]"""
+    def handler(conn, stopped):
+        buf = bytearray(256 * 1024)
+        while not stopped.is_set():
+            n = conn.recv_into(buf)
+            if not n:
+                break
+            counter[0] += n
+    return handler
+
+
+@pytest.mark.parametrize("direction", ["download", "upload"])
+@pytest.mark.parametrize("buffer_size", [4096, 16384, 32768])
+def test_small_buffer_keeps_throughput(start, buffer_size, direction):
+    """
+    Socket buffers sized from a small buffer_size gave a TCP window below one loopback segment (about 64 KiB): the
+    sender waited for timers, and a transfer fell to 0.1 MiB/s (download) or 3-30 MiB/s (upload), since 2.x. A small
+    buffer may cost throughput, it must not stop the transfer: the limit is far below the fixed rate (200-900 MiB/s)
+    and above the stalled one. Systems whose loopback has a smaller MTU never stalled and pass either way.
+    """
+    received = [0]
+    r = start(pump if direction == "download" else sink(received), {"buffer_size": buffer_size})
+    duration = 2.0
+    chunk = bytearray(256 * 1024)
+    with socket.create_connection(("127.0.0.1", r.port), timeout=5) as c:
+        c.settimeout(0.5)       # a stalled transfer must not hold the test beyond its duration
+        t0 = time.monotonic()
+        end = t0 + duration
+        try:
+            while time.monotonic() < end:
+                if direction == "download":
+                    n = c.recv_into(chunk)
+                    assert n, "rinetd closed the connection"
+                    received[0] += n
+                else:
+                    c.send(chunk)
+        except socket.timeout:
+            pass
+        # Counted where the data arrives: in an upload, what the client sent may still be in its socket buffer
+        done = received[0]
+        elapsed = time.monotonic() - t0
+    rate = done / elapsed / MiB
+    assert rate >= 30, f"buffer_size {buffer_size}: {direction} at {rate:.1f} MiB/s"
+
+
 class TestConfiguration:
     def _check(self, rinetd_path, tmp_path, global_opts, rule_opts=""):
         config = tmp_path / "check.yaml"

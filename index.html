@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-16" />
+  <meta name="dcterms.date" content="2026-12-18" />
   <title>rinetd-uv - internet redirection server</title>
   <style>
     /* Default styles provided by pandoc.
@@ -98,7 +98,7 @@
 <body>
 <header id="title-block-header">
 <h1 class="title">rinetd-uv - internet redirection server</h1>
-<p class="date">2026-12-16</p>
+<p class="date">2026-12-18</p>
 </header>
 <nav id="TOC" role="doc-toc">
 <ul>
@@ -901,10 +901,15 @@ connections: - <code>buffer_size: 4096</code>: ~4 MB memory -
 <p>A connection whose receiver is slower than its sender holds more: up
 to <code>max_pending_buffers</code> buffers per direction (see <a
 href="#flow-control">Flow Control</a>).</p>
-<p>Small buffers also mean small socket buffers
-(<strong>rinetd-uv</strong> sizes them from <code>buffer_size</code>); a
-few KB are fine for small datagrams and requests, but slow down bulk TCP
-transfers considerably.</p>
+<p>Small buffers cost bulk TCP transfers some throughput, as every read
+and write moves less data: on a 1500-byte MTU network roughly 1100 MiB/s
+with 64 KB, 550 MiB/s with 16 KB and 170 MiB/s with 4 KB on a fast
+machine. Socket buffers do not shrink below the size the default
+<code>buffer_size</code> gives (see <a
+href="#max-network-buffer-size">Max network buffer size</a>), so a small
+<code>buffer_size</code> does not stall transfers over loopback or jumbo
+frames; the kernel memory of a connection’s sockets does not shrink with
+it either.</p>
 <h4 id="buffer-pool">Buffer Pool</h4>
 <p><strong>rinetd-uv</strong> uses a dynamic buffer pool to reduce
 memory allocation overhead. The pool maintains pre-allocated buffers and
@@ -1680,9 +1685,14 @@ or high bandwidth).</p>
 <h4 id="max-network-buffer-size">Max network buffer size</h4>
 <p>Rinetd-uv sets both buffer sizes (send and receive, known as
 SO_SNDBUF and SO_RCVBUF) to twice the value of <code>buffer_size</code>
-configuration variable (2 x 64KB by default). You may try to increase
-this value if required but operating system limits and behavior may
-affect possibility to manipulate that.</p>
+configuration variable (2 x 64KB by default), and never below 2 x 64KB.
+Setting them turns off the kernel’s autotuning of these sockets: a TCP
+window smaller than one segment (about 64 KB on Linux loopback, 9 KB
+with jumbo frames) would leave the sender waiting for timers, and a
+smaller <code>buffer_size</code> used to slow such transfers down to a
+few KB/s. You may try to increase this value if required but operating
+system limits and behavior may affect possibility to manipulate
+that.</p>
 <ul>
 <li>FreeBSD - refer to <strong>tuning(7)</strong> man page for details
 <ul>

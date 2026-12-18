@@ -106,6 +106,12 @@
    (send buffer full) finished after the session was evicted, timed out or dropped by a reload, and its callback
    wrote to the freed session - a session is now kept until its last send has finished, and the queued reply is
    still delivered
+ * TCP with a small `buffer_size`: transfers over loopback (a backend on the same host) or jumbo frames nearly
+   stopped - 0.1 MiB/s for a download and 3-30 MiB/s for an upload at 16-32 KB, instead of hundreds of MiB/s
+   - socket buffers were sized from `buffer_size`, which turns the kernel's autotuning off; a TCP window smaller
+     than one segment (about 64 KB on Linux loopback) left the sender waiting for delayed-ACK and persist timers
+   - socket buffers are no longer smaller than with the default `buffer_size` (2 x 64 KB), for TCP, Unix and UDP
+     sockets alike; `buffer_size` still sets the size of each read and the memory of rinetd-uv's own buffers
  * a reload (SIGHUP) no longer takes the service down when the new configuration is wrong (SAST-2026-12 M4)
    - the file is read, resolved and checked (YAML, includes, host names, access rules) while the current
      configuration keeps running; on any error it is rejected as a whole and the current one stays, logged as

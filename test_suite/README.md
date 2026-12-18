@@ -410,6 +410,7 @@ Memory held for slow receivers (SAST-2026-12 H1): `max_pending_buffers` and `max
 | `test_zero_means_no_limit` | `max_pending_buffers: 0` buffers without limit and is warned about |
 | `test_rule_limit_overrides_global` | A rule's `max_pending_buffers` wins over the global one |
 | `test_max_memory_closes_the_largest_connection` | Above `max_memory` the connection holding the data is closed (`done-memory-limit`), another one keeps working |
+| `test_small_buffer_keeps_throughput` | A `buffer_size` of 4, 16 and 32 KiB still moves at least 30 MiB/s each way over loopback (it used to stall at 0.1-30 MiB/s on timers: socket buffers too small for one 64 KiB segment) |
 | `TestConfiguration` | Accepted and rejected values (via `-t`), warnings for unbounded settings and a `max_memory` below one connection |
 
 ### test_lb.py - Load Balancing Feature Tests

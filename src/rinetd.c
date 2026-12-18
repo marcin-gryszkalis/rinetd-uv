@@ -831,15 +831,22 @@ static void alloc_buffer_cb(uv_handle_t *handle, size_t suggested_size, uv_buf_t
 static void set_socket_buffer_sizes(uv_handle_t *handle)
 {
     /*
+     * Setting the sizes turns the kernel's autotuning off, so they must not follow a small buffer_size down: a TCP
+     * window below one segment (about 64 KiB on Linux loopback, 9 KiB with jumbo frames) leaves the sender waiting
+     * for delayed-ACK and persist timers, and a transfer drops from hundreds of MiB/s to a few KiB/s. buffer_size is
+     * the size of one read, not of the window; the default buffer_size gives a window that holds a loopback segment,
+     * and the floor keeps the kernel memory of a socket bounded (no more than with the default) instead of autotuned.
+     *
      * Linux kernel doubles the requested buffer size and returns the doubled value.
      * Other platforms (FreeBSD, macOS) set exactly what's requested.
      * To get consistent behavior, request 2x on non-Linux platforms.
      * see: man socket(7)
      */
+    int size = (bufferSize > RINETD_DEFAULT_BUFFER_SIZE) ? bufferSize : RINETD_DEFAULT_BUFFER_SIZE;
 #ifdef __linux__
-    int requested = bufferSize;
+    int requested = size;
 #else
-    int requested = (bufferSize <= INT_MAX / 2) ? bufferSize * 2 : INT_MAX;
+    int requested = (size <= INT_MAX / 2) ? size * 2 : INT_MAX;
 #endif
 
     int send_size = requested;

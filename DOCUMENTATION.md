@@ -494,7 +494,7 @@ The buffer size multiplied by the number of concurrent connections determines to
 
 A connection whose receiver is slower than its sender holds more: up to `max_pending_buffers` buffers per direction (see [Flow Control](#flow-control)).
 
-Small buffers also mean small socket buffers (**rinetd-uv** sizes them from `buffer_size`); a few KB are fine for small datagrams and requests, but slow down bulk TCP transfers considerably.
+Small buffers cost bulk TCP transfers some throughput, as every read and write moves less data: on a 1500-byte MTU network roughly 1100 MiB/s with 64 KB, 550 MiB/s with 16 KB and 170 MiB/s with 4 KB on a fast machine. Socket buffers do not shrink below the size the default `buffer_size` gives (see [Max network buffer size](#max-network-buffer-size)), so a small `buffer_size` does not stall transfers over loopback or jumbo frames; the kernel memory of a connection's sockets does not shrink with it either.
 
 #### Buffer Pool
 
@@ -1101,7 +1101,7 @@ Many of UDP-related scenarios require increasing limit of open files:
 
 #### Max network buffer size
 
-Rinetd-uv sets both buffer sizes (send and receive, known as SO_SNDBUF and SO_RCVBUF) to twice the value of `buffer_size` configuration variable (2 x 64KB by default).
+Rinetd-uv sets both buffer sizes (send and receive, known as SO_SNDBUF and SO_RCVBUF) to twice the value of `buffer_size` configuration variable (2 x 64KB by default), and never below 2 x 64KB. Setting them turns off the kernel's autotuning of these sockets: a TCP window smaller than one segment (about 64 KB on Linux loopback, 9 KB with jumbo frames) would leave the sender waiting for timers, and a smaller `buffer_size` used to slow such transfers down to a few KB/s.
 You may try to increase this value if required but operating system limits and behavior may affect possibility to manipulate that.
 
 * FreeBSD - refer to **tuning(7)** man page for details
