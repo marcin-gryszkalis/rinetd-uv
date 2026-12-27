@@ -125,6 +125,8 @@
  * a rule's `mode` set for an abstract Unix socket or a TCP/UDP listener, where it has no effect, is warned about
    (it was ignored silently); the documentation explains how the umask sets a Unix socket's permissions without
    `mode` (SAST-2026-12 L9)
+   - **INCOMPATIBILITY** `mode: "0"` is a mode: the socket gets no permissions (only root can connect), with a
+     warning; it meant "not set" and left the permissions to the umask
  * 32-bit platforms: the UDP session hash shifted a 32-bit pointer value by 32 bits, which is undefined behaviour
    (SAST-2026-12 L8)
  * daemon mode (no `-f`) loads the configuration before forking (SAST-2026-12 I3)

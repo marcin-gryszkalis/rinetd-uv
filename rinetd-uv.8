@@ -507,8 +507,10 @@ rules\f[B]:\f[R]
 .PP
 \f[CR]mode\f[R] is octal (up to \f[CR]07777\f[R]) and applies to the
 socket files of the rule\(cqs Unix listeners.
-Without it (or with \f[CR]0\f[R]) the umask decides, see \f[B]Access
-control for Unix sockets\f[R].
+Without it the umask decides, see \f[B]Access control for Unix
+sockets\f[R].
+\f[CR]mode: \(dq0\(dq\f[R] is applied as given: a socket nobody but root
+can connect to, which is warned about.
 It is ignored, with a warning, for abstract sockets and for TCP/UDP
 listeners of the same rule.
 .SS Access Rules

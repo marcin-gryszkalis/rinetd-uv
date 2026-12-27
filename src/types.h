@@ -178,7 +178,7 @@ struct _rule_info {
     int dns_refresh_period;             /* Default for backends: seconds, 0 = disabled, -1 = global */
     DnsTarget **dns_targets;            /* Backend names re-resolved periodically */
     int dns_target_count;
-    int socketMode;                     /* Unix socket file permissions (octal, 0 = use default) */
+    int socketMode;                     /* Unix socket file permissions, -1 = not set (umask decides); 0 is a mode */
     int max_pending_buffers;            /* Flow control limit, buffers per direction; -1 = global, 0 = off */
 };
 
@@ -202,7 +202,7 @@ struct _server_info {
     int fromIsAbstract;     /* 1 if abstract namespace (Linux-only) */
     int socketFileCreated;  /* our bind created fromUnixPath: unlink it on close, and only then */
     uint64_t socketDev, socketIno;  /* which file that was: the path may name another one by the time it closes */
-    mode_t socketMode;      /* File mode for Unix socket (0 = use default) */
+    int socketMode;         /* File mode for Unix socket, -1 = not set (umask decides) */
 
     /* In ASCII, for logging purposes */
     char *fromHost;

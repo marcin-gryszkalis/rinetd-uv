@@ -1006,8 +1006,8 @@ static int startServerListening(ServerInfo *srv)
         /* Bind to Unix socket path */
         /* Set umask before bind to avoid race condition with chmod */
         mode_t old_umask = 0;
-        if (srv->socketMode != 0)
-            old_umask = umask(~srv->socketMode & 0777);
+        if (srv->socketMode >= 0)
+            old_umask = umask(~(mode_t)srv->socketMode & 0777);
 
         char name_buf[UNIX_PATH_MAX + 2];
         char const *name = NULL;
@@ -1015,7 +1015,7 @@ static int startServerListening(ServerInfo *srv)
         ret = name_len ? uv_pipe_bind2(&srv->uv_handle.pipe, name, name_len, UV_PIPE_NO_TRUNCATE) : UV_EINVAL;
 
         /* Restore umask immediately after bind */
-        if (srv->socketMode != 0)
+        if (srv->socketMode >= 0)
             umask(old_umask);
 
         if (ret != 0) {

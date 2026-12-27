@@ -422,7 +422,7 @@ Files rinetd-uv writes or removes, usually as root (SAST-2026-12 L1, L2, L3, L9,
 | `TestStatusFile` | Default mode `0640`, `status.mode` applied exactly, invalid modes rejected, a symlink at the path replaced (its target untouched), no descriptor or temp file left by failing writes (`RLIMIT_FSIZE` makes them short and then fail; Linux, `/proc`) |
 | `TestPidFile` | Written after locking (an old longer content does not survive), removed at SIGTERM, a second instance with the same file exits, a symlink is not followed, a file replaced meanwhile is not removed |
 | `test_log_file_symlink_not_followed` | A symlinked `log_file` is refused, its target untouched |
-| `TestUnixSocketFile` | A regular file at a listener path is not deleted (the rule fails), a stale socket is replaced, the socket is removed at exit; `mode` is applied whatever the umask, without it the umask decides |
+| `TestUnixSocketFile` | A regular file at a listener path is not deleted (the rule fails), a stale socket is replaced, the socket is removed at exit; `mode` is applied whatever the umask, without it the umask decides; `mode: "0"` gives a socket without permissions and a warning |
 | `test_ignored_mode_warned` | `mode` on an abstract socket or a TCP listener is accepted with a warning (Linux) |
 | `test_long_names_logged_whole` | A 256-character rule name is logged whole, with all fields after it |
 

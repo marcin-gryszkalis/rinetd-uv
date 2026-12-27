@@ -553,10 +553,11 @@ class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb17-1"><a href=
 <span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.100:8080/tcp&quot;</span></span>
 <span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">mode</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0660&quot;</span></span></code></pre></div>
 <p><code>mode</code> is octal (up to <code>07777</code>) and applies to
-the socket files of the rule’s Unix listeners. Without it (or with
-<code>0</code>) the umask decides, see <strong>Access control for Unix
-sockets</strong>. It is ignored, with a warning, for abstract sockets
-and for TCP/UDP listeners of the same rule.</p>
+the socket files of the rule’s Unix listeners. Without it the umask
+decides, see <strong>Access control for Unix sockets</strong>.
+<code>mode: "0"</code> is applied as given: a socket nobody but root can
+connect to, which is warned about. It is ignored, with a warning, for
+abstract sockets and for TCP/UDP listeners of the same rule.</p>
 <h3 id="access-rules">Access Rules</h3>
 <p>Configuration files can contain allow and deny rules to control which
 clients can connect. Patterns are compiled when the configuration is

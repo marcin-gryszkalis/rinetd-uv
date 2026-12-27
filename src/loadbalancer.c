@@ -400,6 +400,7 @@ void lb_rule_init(RuleInfo *rule)
     rule->recovery_timeout = LB_DEFAULT_RECOVERY_TIMEOUT;
     rule->affinity_ttl = LB_DEFAULT_AFFINITY_TTL;
     rule->affinity_max_entries = LB_DEFAULT_AFFINITY_MAX_ENTRIES;
+    rule->socketMode = -1;
     rule->keepalive = 1;
     rule->dns_refresh_period = -1;  /* not set: global default */
 }

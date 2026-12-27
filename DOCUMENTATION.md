@@ -336,7 +336,7 @@ rules:
     mode: "0660"
 ```
 
-`mode` is octal (up to `07777`) and applies to the socket files of the rule's Unix listeners. Without it (or with `0`) the umask decides, see **Access control for Unix sockets**. It is ignored, with a warning, for abstract sockets and for TCP/UDP listeners of the same rule.
+`mode` is octal (up to `07777`) and applies to the socket files of the rule's Unix listeners. Without it the umask decides, see **Access control for Unix sockets**. `mode: "0"` is applied as given: a socket nobody but root can connect to, which is warned about. It is ignored, with a warning, for abstract sockets and for TCP/UDP listeners of the same rule.
 
 ### Access Rules
 

@@ -271,6 +271,26 @@ class TestUnixSocketFile:
         p.wait_started()
         assert stat.S_IMODE(os.lstat(path).st_mode) == expected
         assert "mode is ignored" not in p.stderr()
+        assert "no permissions" not in p.stderr()
+
+    @pytest.mark.parametrize("mode", ['"0"', '"0000"', '"01000"'])
+    def test_mode_zero_is_a_mode(self, proxy, mode):
+        """
+        Mode 0 meant "not set" and fell back to the umask, the opposite of what it says: it now gives a socket without
+        permissions, with a warning
+        """
+        path = os.path.join(self.dir, "s.sock")
+        rules = self.rules(path, get_free_port()).replace('/tcp"\n  - name: t', f'/tcp"\n    mode: {mode}\n  - name: t', 1)
+        p = proxy(rules_yaml=rules, preexec_fn=lambda: os.umask(0o022))
+        p.port = self.tcp_port
+        p.wait_started()
+        assert stat.S_IMODE(os.lstat(path).st_mode) == 0
+        assert "gives socket " + path + " no permissions" in p.stderr(), p.stderr()
+        if os.geteuid() != 0:
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            with pytest.raises(PermissionError):
+                c.connect(path)
+            c.close()
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="abstract sockets are Linux-only")
