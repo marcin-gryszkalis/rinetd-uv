@@ -34,3 +34,4 @@ rinetd-uv*tar.zst
 build
 
 *~
+src/cmake_config.h.in
