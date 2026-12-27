@@ -122,6 +122,8 @@
    (SAST-2026-12 L1; not reachable with the 3.0 length limits, which keep lines shorter); lines are now sized to fit
  * log messages print `?` for a client address `getnameinfo()` cannot convert, instead of an uninitialised buffer, and
    pass the address family's length to it (SAST-2026-12 L10)
+ * 32-bit platforms: the UDP session hash shifted a 32-bit pointer value by 32 bits, which is undefined behaviour
+   (SAST-2026-12 L8)
  * daemon mode (no `-f`) loads the configuration before forking (SAST-2026-12 I3)
    - a configuration error is printed and the command exits with status 1; it exited 0 and the error went only to
      syslog, so init scripts and `Type=forking` services saw a successful start

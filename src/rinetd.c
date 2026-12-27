@@ -2624,8 +2624,9 @@ static uint32_t hash_udp_connection(ServerInfo const *srv, struct sockaddr_stora
 {
     uint32_t hash = 5381;  /* DJB2 hash initialization */
 
-    /* Hash server pointer (fold 64-bit to 32-bit to avoid truncation) */
-    uintptr_t p = (uintptr_t)srv;
+    /* Hash server pointer, folding its upper half in. Widened first: shifting a 32-bit uintptr_t by 32 is undefined
+       behaviour (SAST-2026-12 L8); with 32-bit pointers the upper half is zero and the fold changes nothing. */
+    uint64_t p = (uint64_t)(uintptr_t)srv;
     hash = ((hash << 5) + hash) + (uint32_t)(p ^ (p >> 32));
 
     /* Hash address based on family */
