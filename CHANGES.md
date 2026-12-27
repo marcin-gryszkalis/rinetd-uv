@@ -122,6 +122,9 @@
    (SAST-2026-12 L1; not reachable with the 3.0 length limits, which keep lines shorter); lines are now sized to fit
  * log messages print `?` for a client address `getnameinfo()` cannot convert, instead of an uninitialised buffer, and
    pass the address family's length to it (SAST-2026-12 L10)
+ * a rule's `mode` set for an abstract Unix socket or a TCP/UDP listener, where it has no effect, is warned about
+   (it was ignored silently); the documentation explains how the umask sets a Unix socket's permissions without
+   `mode` (SAST-2026-12 L9)
  * 32-bit platforms: the UDP session hash shifted a 32-bit pointer value by 32 bits, which is undefined behaviour
    (SAST-2026-12 L8)
  * daemon mode (no `-f`) loads the configuration before forking (SAST-2026-12 I3)

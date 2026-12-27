@@ -415,14 +415,15 @@ Memory held for slow receivers (SAST-2026-12 H1): `max_pending_buffers` and `max
 
 ### test_files.py - File Handling Tests
 
-Files rinetd-uv writes or removes, usually as root (SAST-2026-12 L1, L2, L3, L10). Each test starts its own rinetd-uv with a YAML file of its own.
+Files rinetd-uv writes or removes, usually as root (SAST-2026-12 L1, L2, L3, L9, L10). Each test starts its own rinetd-uv with a YAML file of its own.
 
 | Test | Description |
 |------|-------------|
 | `TestStatusFile` | Default mode `0640`, `status.mode` applied exactly, invalid modes rejected, a symlink at the path replaced (its target untouched), no descriptor or temp file left by failing writes (`RLIMIT_FSIZE` makes them short and then fail; Linux, `/proc`) |
 | `TestPidFile` | Written after locking (an old longer content does not survive), removed at SIGTERM, a second instance with the same file exits, a symlink is not followed, a file replaced meanwhile is not removed |
 | `test_log_file_symlink_not_followed` | A symlinked `log_file` is refused, its target untouched |
-| `TestUnixSocketFile` | A regular file at a listener path is not deleted (the rule fails), a stale socket is replaced, the socket is removed at exit |
+| `TestUnixSocketFile` | A regular file at a listener path is not deleted (the rule fails), a stale socket is replaced, the socket is removed at exit; `mode` is applied whatever the umask, without it the umask decides |
+| `test_ignored_mode_warned` | `mode` on an abstract socket or a TCP listener is accepted with a warning (Linux) |
 | `test_long_names_logged_whole` | A 256-character rule name is logged whole, with all fields after it |
 
 ### test_backend_accounting.py - Backend Connect Accounting Tests

@@ -1,6 +1,6 @@
 """
 Files rinetd-uv writes or removes as root (SAST-2026-12): the status file (L2), the PID file, the log file and Unix
-socket files (L3), and the connection log line itself (L1, L10).
+socket files (L3, L9: mode and umask), and the connection log line itself (L1, L10).
 """
 import json
 import os
@@ -258,6 +258,33 @@ class TestUnixSocketFile:
         assert stat.S_ISSOCK(os.lstat(path).st_mode)
         p.stop()
         assert not os.path.exists(path)
+
+    @pytest.mark.parametrize("mode, umask, expected", [('"0660"', 0o077, 0o660), (None, 0o027, 0o750)])
+    def test_mode_or_umask(self, proxy, mode, umask, expected):
+        """L9: mode is applied whatever the umask; without it the inherited umask decides (documented default)"""
+        path = os.path.join(self.dir, "s.sock")
+        rules = self.rules(path, get_free_port())
+        if mode:
+            rules = rules.replace('/tcp"\n  - name: t', f'/tcp"\n    mode: {mode}\n  - name: t', 1)
+        p = proxy(rules_yaml=rules, preexec_fn=lambda: os.umask(umask))
+        p.port = self.tcp_port
+        p.wait_started()
+        assert stat.S_IMODE(os.lstat(path).st_mode) == expected
+        assert "mode is ignored" not in p.stderr()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="abstract sockets are Linux-only")
+@pytest.mark.parametrize("bind, message", [
+    ("unix:@rinetd-l9-test", "mode is ignored for abstract socket @rinetd-l9-test"),
+    ("127.0.0.1:47859/tcp", "mode is ignored for TCP/UDP listener 127.0.0.1"),
+])
+def test_ignored_mode_warned(rinetd_path, tmp_path, bind, message):
+    """L9: mode where it cannot apply is accepted, with a warning (it was silently ignored)"""
+    config = tmp_path / "check.yaml"
+    config.write_text(f'rules:\n  - name: r\n    bind: "{bind}"\n    connect: "127.0.0.1:2/tcp"\n    mode: "0660"\n')
+    r = subprocess.run([rinetd_path, "-t", "-c", str(config)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert message in r.stderr, r.stderr
 
 
 def test_long_names_logged_whole(proxy, tmp_path):

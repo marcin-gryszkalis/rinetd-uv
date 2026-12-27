@@ -206,8 +206,8 @@ rules:
 
 **Security considerations:**
 
-1. **Filesystem permissions**: By default, the socket file permissions are determined by the process umask. Use `mode: "0660"` to set explicit permissions.
-2. **Abstract sockets**: Accessible by any process in the same network namespace - use with caution. The `mode` option has no effect on abstract sockets.
+1. **Filesystem permissions**: Without `mode` the socket file gets `0777` less the umask **rinetd-uv** was started with (from the shell, init script or service manager; it is not changed when going to the background). Connecting needs write permission, so the common umask `022` lets only the owner connect, while a umask of `002` or `0` lets the group or everybody connect. Use `mode: "0660"` to set the permissions regardless of the umask, and restrict the directory the socket is in as well.
+2. **Abstract sockets**: Accessible by any process in the same network namespace - use with caution. The `mode` option has no effect on abstract sockets; a rule that sets it for an abstract listener (or for a TCP/UDP listener) is accepted with a warning.
 3. **Socket cleanup**: A socket file left at the path (e.g. by an instance that crashed) is removed before bind; anything else there - a regular file, a directory, a symlink - is never removed, and the rule fails to start. On shutdown or reload the socket is removed if **rinetd-uv** created it (not after a failed bind, when the path may belong to another program).
 
 **Limitations:**
@@ -335,6 +335,8 @@ rules:
     connect: "192.168.1.100:8080/tcp"
     mode: "0660"
 ```
+
+`mode` is octal (up to `07777`) and applies to the socket files of the rule's Unix listeners. Without it (or with `0`) the umask decides, see **Access control for Unix sockets**. It is ignored, with a warning, for abstract sockets and for TCP/UDP listeners of the same rule.
 
 ### Access Rules
 

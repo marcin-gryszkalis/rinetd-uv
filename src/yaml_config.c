@@ -872,6 +872,13 @@ static int finalize_rule(ParserContext *ctx)
         srv->maxPendingBuffers = rule->max_pending_buffers;
         srv->serverTimeout = rule->timeout > 0 ? rule->timeout : RINETD_DEFAULT_UDP_TIMEOUT;
         srv->socketMode = rule->socketMode;
+        /* mode is applied through the umask at bind, which only a socket file has: say so instead of ignoring it */
+        if (rule->socketMode != 0 && srv->handle_type == UV_NAMED_PIPE && srv->fromIsAbstract)
+            logWarning("rule '%s': mode is ignored for abstract socket %s: abstract sockets have no permissions, any local process can connect\n",
+                       rule->name, srv->fromUnixPath);
+        else if (rule->socketMode != 0 && srv->handle_type != UV_NAMED_PIPE)
+            logWarning("rule '%s': mode is ignored for TCP/UDP listener %s: it applies only to Unix socket listeners\n", rule->name,
+                       srv->fromHost);
     }
 
     /* Until a backend is selected (refused connections, no backend available) the connection

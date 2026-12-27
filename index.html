@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-12-19" />
+  <meta name="dcterms.date" content="2026-12-27" />
   <title>rinetd-uv - internet redirection server</title>
   <style>
     /* Default styles provided by pandoc.
@@ -98,7 +98,7 @@
 <body>
 <header id="title-block-header">
 <h1 class="title">rinetd-uv - internet redirection server</h1>
-<p class="date">2026-12-19</p>
+<p class="date">2026-12-27</p>
 </header>
 <nav id="TOC" role="doc-toc">
 <ul>
@@ -380,12 +380,19 @@ same network namespace can connect</li>
 </ul>
 <p><strong>Security considerations:</strong></p>
 <ol type="1">
-<li><strong>Filesystem permissions</strong>: By default, the socket file
-permissions are determined by the process umask. Use
-<code>mode: "0660"</code> to set explicit permissions.</li>
+<li><strong>Filesystem permissions</strong>: Without <code>mode</code>
+the socket file gets <code>0777</code> less the umask
+<strong>rinetd-uv</strong> was started with (from the shell, init script
+or service manager; it is not changed when going to the background).
+Connecting needs write permission, so the common umask <code>022</code>
+lets only the owner connect, while a umask of <code>002</code> or
+<code>0</code> lets the group or everybody connect. Use
+<code>mode: "0660"</code> to set the permissions regardless of the
+umask, and restrict the directory the socket is in as well.</li>
 <li><strong>Abstract sockets</strong>: Accessible by any process in the
 same network namespace - use with caution. The <code>mode</code> option
-has no effect on abstract sockets.</li>
+has no effect on abstract sockets; a rule that sets it for an abstract
+listener (or for a TCP/UDP listener) is accepted with a warning.</li>
 <li><strong>Socket cleanup</strong>: A socket file left at the path
 (e.g. by an instance that crashed) is removed before bind; anything else
 there - a regular file, a directory, a symlink - is never removed, and
@@ -545,6 +552,11 @@ class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb17-1"><a href=
 <span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">bind</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;unix:/var/run/restricted.sock&quot;</span></span>
 <span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">connect</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;192.168.1.100:8080/tcp&quot;</span></span>
 <span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">mode</span><span class="kw">:</span><span class="at"> </span><span class="st">&quot;0660&quot;</span></span></code></pre></div>
+<p><code>mode</code> is octal (up to <code>07777</code>) and applies to
+the socket files of the rule’s Unix listeners. Without it (or with
+<code>0</code>) the umask decides, see <strong>Access control for Unix
+sockets</strong>. It is ignored, with a warning, for abstract sockets
+and for TCP/UDP listeners of the same rule.</p>
 <h3 id="access-rules">Access Rules</h3>
 <p>Configuration files can contain allow and deny rules to control which
 clients can connect. Patterns are compiled when the configuration is
