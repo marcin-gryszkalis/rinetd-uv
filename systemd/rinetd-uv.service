@@ -1,0 +1,46 @@
+# Example systemd unit for rinetd-uv: runs it as an unprivileged user that may bind ports below 1024, instead of root.
+# The capability stays across reloads (SIGHUP), which bind the listeners of the new configuration.
+#
+# Install:
+#   useradd --system --no-create-home --shell /usr/sbin/nologin rinetd-uv
+#   cp rinetd-uv.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now rinetd-uv
+#
+# Paths in the configuration must be writable by that user:
+#   log_file:     /var/log/rinetd-uv/rinetd-uv.log    (LogsDirectory below)
+#   status.file and Unix listeners under /run/rinetd-uv/  (RuntimeDirectory below)
+# With ProtectSystem=strict any other directory written to needs ReadWritePaths=.
+# No PID file is needed: with -f none is written unless pid_file is set, and systemd tracks the process itself.
+# Without ports below 1024 the two capability lines can be removed.
+
+[Unit]
+Description=rinetd-uv TCP/UDP redirection server
+Documentation=man:rinetd-uv(8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rinetd-uv
+Group=rinetd-uv
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# The configuration is checked before a start and before a reload: a bad one is reported by systemctl and the running
+# configuration stays
+ExecStartPre=/usr/sbin/rinetd-uv -t -c /etc/rinetd-uv.yaml
+ExecStart=/usr/sbin/rinetd-uv -f -c /etc/rinetd-uv.yaml
+ExecReload=/usr/sbin/rinetd-uv -t -c /etc/rinetd-uv.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+
+RuntimeDirectory=rinetd-uv
+LogsDirectory=rinetd-uv
+# Unix listeners without mode get their permissions from the umask: 0027 lets only the owner connect
+UMask=0027
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+LimitNOFILE=65536
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
