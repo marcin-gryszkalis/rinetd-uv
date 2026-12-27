@@ -4,7 +4,7 @@ AUTOMAKE_OPTIONS = foreign dist-zstd
 SUBDIRS = src
 
 EXTRA_DIST = bootstrap LICENSE CHANGES.md README.md DOCUMENTATION.md BUILD.md \
-	TCP-UDP_MIXED_MODE.md \
+	TCP-UDP_MIXED_MODE.md systemd/rinetd-uv.service \
 	index.html rinetd.vcxproj generate-manpage.sh generate-html.sh generate-conf.sh \
 	$(man_MANS) $(sysconf_DATA)
 

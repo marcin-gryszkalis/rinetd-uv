@@ -76,6 +76,16 @@ docker run \
     rinetd-uv
 ```
 
+### Run without root
+
+**rinetd-uv** does not drop root privileges after binding: a reload (SIGHUP) binds the listeners of the new configuration, which may include ports below 1024, and opens the log file again. Instead of running it as root, start it as a user of its own that holds only the right to bind low ports. The capability stays across reloads, unlike privileges dropped after the first bind.
+
+With systemd, see the example unit `systemd/rinetd-uv.service` provided with the sources: it runs **rinetd-uv** as user `rinetd-uv` with only `CAP_NET_BIND_SERVICE`, checks the configuration with `-t` before a start and a reload, and confines it with systemd's sandboxing options.
+
+The files **rinetd-uv** writes must then be in directories that user can write: `log_file: /var/log/rinetd-uv/rinetd-uv.log`, Unix listeners and `status.file` under `/run/rinetd-uv/` (with `ProtectSystem=strict` any other directory needs `ReadWritePaths=`). With `-f` no PID file is written unless `pid_file` is set; systemd tracks the process itself. Without systemd, `setcap cap_net_bind_service=+ep /usr/sbin/rinetd-uv` gives the binary the same right for whoever runs it. Without low ports no capability is needed.
+
+On FreeBSD, `rinetd_uv_user` in `/etc/rc.conf` runs it as another user (`rc.subr(8)`); binding low ports then needs `mac_portacl(4)` or the `net.inet.ip.portrange.reservedhigh` sysctl, and the PID file the rc script expects, `/var/run/rinetd-uv.pid`, must be writable by that user. The Docker image already runs as `nobody`.
+
 ## OPTIONS
 
 **-f**

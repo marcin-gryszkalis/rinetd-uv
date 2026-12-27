@@ -40,8 +40,48 @@ AC_CHECK_TYPES(socklen_t, [], [],
   [#include <sys/types.h>
    #include <sys/socket.h>])
 
+# Hardening (SAST-2026-12 I1). Each flag is kept only if a program builds with it under -Werror: an unsupported one
+# (-fcf-protection off x86, -mbranch-protection off ARM, -z relro with the macOS linker) is dropped rather than warned
+# about in every file, which would break -Werror builds. Distribution flags in CFLAGS/LDFLAGS come later and win.
+AC_ARG_ENABLE([hardening],
+    [AS_HELP_STRING([--disable-hardening], [do not add stack protection, PIE, RELRO and _FORTIFY_SOURCE])],
+    [], [enable_hardening=yes])
+HARDENING_CFLAGS=""
+HARDENING_LDFLAGS=""
+if test "x$enable_hardening" != xno; then
+    AC_DEFINE([RINETD_FORTIFY], [1], [Define _FORTIFY_SOURCE in optimized builds unless the toolchain sets it])
+    for flag in -fstack-protector-strong -fstack-clash-protection -fcf-protection -mbranch-protection=standard -fPIE; do
+        AC_MSG_CHECKING([whether $CC accepts $flag])
+        save_CFLAGS=$CFLAGS
+        CFLAGS="$CFLAGS -Werror $flag"
+        AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])],
+            [HARDENING_CFLAGS="$HARDENING_CFLAGS $flag"; AC_MSG_RESULT([yes])], [AC_MSG_RESULT([no])])
+        CFLAGS=$save_CFLAGS
+    done
+    for flag in -pie -Wl,-z,relro -Wl,-z,now; do
+        AC_MSG_CHECKING([whether the linker accepts $flag])
+        save_CFLAGS=$CFLAGS
+        save_LDFLAGS=$LDFLAGS
+        CFLAGS="$CFLAGS -Werror $HARDENING_CFLAGS"
+        LDFLAGS="$LDFLAGS -Werror $flag"
+        AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])],
+            [HARDENING_LDFLAGS="$HARDENING_LDFLAGS $flag"; AC_MSG_RESULT([yes])], [AC_MSG_RESULT([no])])
+        CFLAGS=$save_CFLAGS
+        LDFLAGS=$save_LDFLAGS
+    done
+fi
+AC_SUBST([HARDENING_CFLAGS])
+AC_SUBST([HARDENING_LDFLAGS])
+
+AH_BOTTOM([
+/* Checked memory and string functions. They need an optimizing build, and a level the toolchain or CPPFLAGS already
+   chose (most distributions set one) is kept, not redefined. config.h is included before any system header. */
+#if RINETD_FORTIFY && defined(__OPTIMIZE__) && !defined(_FORTIFY_SOURCE)
+#   define _FORTIFY_SOURCE 3
+#endif
+])
+
 # Checks for library functions.
-AC_FUNC_FORK
 #XXX: disabled because of cross-compilation issues
 #AC_FUNC_MALLOC
 AC_FUNC_STRFTIME

@@ -207,6 +207,37 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="
 <span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">--publish</span> 127.0.0.1:53535:53535/udp <span class="dt">\</span></span>
 <span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">--volume</span> ./rinetd-uv.yaml:/etc/rinetd-uv.yaml:ro <span class="dt">\</span></span>
 <span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    rinetd-uv</span></code></pre></div>
+<h3 id="run-without-root">Run without root</h3>
+<p><strong>rinetd-uv</strong> does not drop root privileges after
+binding: a reload (SIGHUP) binds the listeners of the new configuration,
+which may include ports below 1024, and opens the log file again.
+Instead of running it as root, start it as a user of its own that holds
+only the right to bind low ports. The capability stays across reloads,
+unlike privileges dropped after the first bind.</p>
+<p>With systemd, see the example unit
+<code>systemd/rinetd-uv.service</code> provided with the sources: it
+runs <strong>rinetd-uv</strong> as user <code>rinetd-uv</code> with only
+<code>CAP_NET_BIND_SERVICE</code>, checks the configuration with
+<code>-t</code> before a start and a reload, and confines it with
+systemd’s sandboxing options.</p>
+<p>The files <strong>rinetd-uv</strong> writes must then be in
+directories that user can write:
+<code>log_file: /var/log/rinetd-uv/rinetd-uv.log</code>, Unix listeners
+and <code>status.file</code> under <code>/run/rinetd-uv/</code> (with
+<code>ProtectSystem=strict</code> any other directory needs
+<code>ReadWritePaths=</code>). With <code>-f</code> no PID file is
+written unless <code>pid_file</code> is set; systemd tracks the process
+itself. Without systemd,
+<code>setcap cap_net_bind_service=+ep /usr/sbin/rinetd-uv</code> gives
+the binary the same right for whoever runs it. Without low ports no
+capability is needed.</p>
+<p>On FreeBSD, <code>rinetd_uv_user</code> in <code>/etc/rc.conf</code>
+runs it as another user (<code>rc.subr(8)</code>); binding low ports
+then needs <code>mac_portacl(4)</code> or the
+<code>net.inet.ip.portrange.reservedhigh</code> sysctl, and the PID file
+the rc script expects, <code>/var/run/rinetd-uv.pid</code>, must be
+writable by that user. The Docker image already runs as
+<code>nobody</code>.</p>
 <h2 id="options">OPTIONS</h2>
 <dl>
 <dt><strong>-f</strong></dt>

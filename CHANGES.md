@@ -122,6 +122,13 @@
    (SAST-2026-12 L1; not reachable with the 3.0 length limits, which keep lines shorter); lines are now sized to fit
  * log messages print `?` for a client address `getnameinfo()` cannot convert, instead of an uninitialised buffer, and
    pass the address family's length to it (SAST-2026-12 L10)
+ * build hardening (SAST-2026-12 I1): stack protection, stack clash protection, CET/BTI, PIE, full RELRO and
+   `_FORTIFY_SOURCE=3` are added by both `configure` and CMake where the toolchain accepts them; a level of
+   `_FORTIFY_SOURCE` set by the toolchain or `CPPFLAGS` is kept; `--disable-hardening` / `-DRINETD_HARDENING=OFF`
+   leave them out; CMake defaults to a `RelWithDebInfo` build (it did not optimize)
+ * documentation: running as an unprivileged user with only `CAP_NET_BIND_SERVICE`, with an example unit
+   `systemd/rinetd-uv.service` (in the source tarball, not installed); privileges are not dropped after binding,
+   since a reload may bind new low ports
  * a rule's `mode` set for an abstract Unix socket or a TCP/UDP listener, where it has no effect, is warned about
    (it was ignored silently); the documentation explains how the umask sets a Unix socket's permissions without
    `mode` (SAST-2026-12 L9)

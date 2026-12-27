@@ -4,6 +4,10 @@
    the GNU Public License, version 2 or higher. NO WARRANTY
    IS EXPRESSED OR IMPLIED. USE THIS SOFTWARE AT YOUR OWN RISK. */
 
+#if HAVE_CONFIG_H
+#   include <config.h>
+#endif
+
 #include <stdlib.h>
 #include <string.h>
 #include <uv.h>

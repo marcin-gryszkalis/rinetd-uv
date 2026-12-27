@@ -91,6 +91,40 @@ docker run \(rs
     \-\-volume ./rinetd\-uv.yaml:/etc/rinetd\-uv.yaml:ro \(rs
     rinetd\-uv
 .EE
+.SS Run without root
+\f[B]rinetd\-uv\f[R] does not drop root privileges after binding: a
+reload (SIGHUP) binds the listeners of the new configuration, which may
+include ports below 1024, and opens the log file again.
+Instead of running it as root, start it as a user of its own that holds
+only the right to bind low ports.
+The capability stays across reloads, unlike privileges dropped after the
+first bind.
+.PP
+With systemd, see the example unit \f[CR]systemd/rinetd\-uv.service\f[R]
+provided with the sources: it runs \f[B]rinetd\-uv\f[R] as user
+\f[CR]rinetd\-uv\f[R] with only \f[CR]CAP_NET_BIND_SERVICE\f[R], checks
+the configuration with \f[CR]\-t\f[R] before a start and a reload, and
+confines it with systemd\(cqs sandboxing options.
+.PP
+The files \f[B]rinetd\-uv\f[R] writes must then be in directories that
+user can write: \f[CR]log_file: /var/log/rinetd\-uv/rinetd\-uv.log\f[R],
+Unix listeners and \f[CR]status.file\f[R] under
+\f[CR]/run/rinetd\-uv/\f[R] (with \f[CR]ProtectSystem=strict\f[R] any
+other directory needs \f[CR]ReadWritePaths=\f[R]).
+With \f[CR]\-f\f[R] no PID file is written unless \f[CR]pid_file\f[R] is
+set; systemd tracks the process itself.
+Without systemd,
+\f[CR]setcap cap_net_bind_service=+ep /usr/sbin/rinetd\-uv\f[R] gives
+the binary the same right for whoever runs it.
+Without low ports no capability is needed.
+.PP
+On FreeBSD, \f[CR]rinetd_uv_user\f[R] in \f[CR]/etc/rc.conf\f[R] runs it
+as another user (\f[CR]rc.subr(8)\f[R]); binding low ports then needs
+\f[CR]mac_portacl(4)\f[R] or the
+\f[CR]net.inet.ip.portrange.reservedhigh\f[R] sysctl, and the PID file
+the rc script expects, \f[CR]/var/run/rinetd\-uv.pid\f[R], must be
+writable by that user.
+The Docker image already runs as \f[CR]nobody\f[R].
 .SS OPTIONS
 .TP
 \f[B]\-f\f[R]

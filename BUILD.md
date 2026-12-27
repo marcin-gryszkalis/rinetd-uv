@@ -106,6 +106,7 @@ Run the configure script to detect system capabilities and create Makefiles:
 - `--mandir=/usr/share/man` - Man page directory (default: `$prefix/share/man`)
 - `CC=compiler` - Specify C compiler
 - `CFLAGS=flags` - Additional compiler flags
+- `--disable-hardening` - Do not add the hardening flags (see **Hardening** below)
 
 **Example with custom prefix:**
 
@@ -142,6 +143,12 @@ This installs (assuming default prefix (`/usr/local`) is used):
 - `/usr/local/share/man/man8/rinetd-uv.8` - Man page
 - `/usr/local/etc/rinetd-uv.yaml` - Example configuration file
 
+No service file is installed. [systemd/rinetd-uv.service](systemd/rinetd-uv.service) is an example systemd unit that
+runs rinetd-uv as an unprivileged user allowed to bind ports below 1024; it expects the binary in `/usr/sbin` (adjust
+`ExecStart`/`ExecStartPre`/`ExecReload` for `/usr/local/sbin`), and its comments say how to install it. See also
+**Run without root** in [DOCUMENTATION.md](DOCUMENTATION.md). For FreeBSD there is an rc script in
+[freebsd-port/files/rinetd-uv.in](freebsd-port/files/rinetd-uv.in).
+
 **Note:** rinetd-uv searches for its configuration file in this order: `.yaml`, `.yml`.
 Since 3.0 the original line-based format (`rinetd-uv.conf`) is no longer read; convert an
 existing file with `python3 tools/conf2yaml.py rinetd-uv.conf > rinetd-uv.yaml`.
@@ -168,6 +175,20 @@ For optimized production build:
 make
 ```
 
+### Hardening
+
+By default both build systems add, when the compiler and linker accept them:
+
+- `-fstack-protector-strong`, `-fstack-clash-protection`
+- `-fcf-protection` (x86) or `-mbranch-protection=standard` (ARM64)
+- position-independent executable (`-fPIE -pie`)
+- full RELRO (`-Wl,-z,relro -Wl,-z,now`)
+- `_FORTIFY_SOURCE=3` in optimized builds (glibc uses level 2 where 3 is not supported)
+
+Each flag is tried on a small program first and left out if it gives an error or a warning, so a `-Werror` build is not affected. `CFLAGS`, `CPPFLAGS` and `LDFLAGS` given to `configure` or `make` come after these and win: a distribution's own `-D_FORTIFY_SOURCE` level is kept, not redefined. A debug build with `-O0` gets no `_FORTIFY_SOURCE`, which needs optimization.
+
+To leave all of them out: `./configure --disable-hardening`, or `cmake -DRINETD_HARDENING=OFF ..`. CMake builds `RelWithDebInfo` (`-O2 -g`) when no `CMAKE_BUILD_TYPE` is given.
+
 ### Cleanup
 
 If you work on sources from GitHub, you can easily cleanup all generated files (ignored by `.gitignore`) with
@@ -178,7 +199,7 @@ git clean -Xf
 
 ## Testing
 
-See: [test_suite/README.md].
+See [test_suite/README.md](test_suite/README.md).
 
 ## Troubleshooting
 
@@ -302,7 +323,7 @@ rinetd-uv can be built on Windows using:
 
 ## Further Information
 
-- **Documentation**: See `DOCUMENTATION.md` for complete usage documentation
+- **Documentation**: See [DOCUMENTATION.md](DOCUMENTATION.md) for complete usage documentation
 - **Man Page**: `man rinetd-uv` (after installation)
-- **Changes**: See `CHANGES.md` for version history
+- **Changes**: See [CHANGES.md](CHANGES.md) for version history
 - **Original rinetd**: https://github.com/samhocevar/rinetd

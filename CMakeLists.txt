@@ -23,6 +23,13 @@ string(REGEX REPLACE "([0-9]+\\.[0-9]+\\.[0-9]+).*" "\\1" NUMERIC_VERSION "${PAC
 
 project(rinetd-uv VERSION ${NUMERIC_VERSION} LANGUAGES C)
 
+# Without a build type CMake does not optimize, unlike configure's default -g -O2, and _FORTIFY_SOURCE needs optimization
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+option(RINETD_HARDENING "Add stack protection, PIE, RELRO and _FORTIFY_SOURCE" ON)
+
 # Require pkg-config for finding dependencies
 find_package(PkgConfig REQUIRED)
 
@@ -34,6 +41,36 @@ pkg_check_modules(YAML REQUIRED yaml-0.1)
 include(CheckFunctionExists)
 include(CheckIncludeFile)
 include(CheckTypeSize)
+include(CheckCSourceCompiles)
+include(CheckPIESupported)
+
+# Hardening (SAST-2026-12 I1), as in configure.ac: each flag is kept only if a program builds with it under -Werror
+set(RINETD_HARDENING_CFLAGS "")
+set(RINETD_HARDENING_LDFLAGS "")
+if(RINETD_HARDENING)
+    set(RINETD_FORTIFY 1)
+    foreach(flag -fstack-protector-strong -fstack-clash-protection -fcf-protection -mbranch-protection=standard)
+        string(MAKE_C_IDENTIFIER "RINETD_CFLAG${flag}" var)
+        set(CMAKE_REQUIRED_FLAGS "-Werror ${flag}")
+        check_c_source_compiles("int main(void) { return 0; }" ${var})
+        unset(CMAKE_REQUIRED_FLAGS)
+        if(${var})
+            list(APPEND RINETD_HARDENING_CFLAGS ${flag})
+        endif()
+    endforeach()
+    foreach(flag -Wl,-z,relro -Wl,-z,now)
+        string(MAKE_C_IDENTIFIER "RINETD_LDFLAG${flag}" var)
+        set(CMAKE_REQUIRED_FLAGS "-Werror")
+        set(CMAKE_REQUIRED_LINK_OPTIONS ${flag})
+        check_c_source_compiles("int main(void) { return 0; }" ${var})
+        unset(CMAKE_REQUIRED_FLAGS)
+        unset(CMAKE_REQUIRED_LINK_OPTIONS)
+        if(${var})
+            list(APPEND RINETD_HARDENING_LDFLAGS ${flag})
+        endif()
+    endforeach()
+    check_pie_supported(OUTPUT_VARIABLE pie_output LANGUAGES C)
+endif()
 
 # Check for functions
 check_function_exists(daemon HAVE_DAEMON)
@@ -105,7 +142,12 @@ target_compile_options(rinetd-uv PRIVATE
     -Wall
     -Wextra
     -Wwrite-strings
+    ${RINETD_HARDENING_CFLAGS}
 )
+target_link_options(rinetd-uv PRIVATE ${RINETD_HARDENING_LDFLAGS})
+if(RINETD_HARDENING AND CMAKE_C_LINK_PIE_SUPPORTED)
+    set_property(TARGET rinetd-uv PROPERTY POSITION_INDEPENDENT_CODE ON)
+endif()
 
 # POSIX and platform feature macros
 target_compile_definitions(rinetd-uv PRIVATE
